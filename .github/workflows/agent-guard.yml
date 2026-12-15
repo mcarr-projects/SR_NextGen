@@ -1,0 +1,40 @@
+name: Agent guard
+
+# pull_request_target runs the copy of this workflow on the PR's *base* branch,
+# so a PR can't weaken the guard by editing this file. It never checks out the
+# PR's code; it only reads the list of changed files from the GitHub API.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  agent-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Block agent branches from changing protected paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          case "$HEAD_REF" in
+            claude/*) ;;
+            *) echo "Not an agent branch ($HEAD_REF); nothing to check."; exit 0 ;;
+          esac
+
+          # If this call fails, the step fails, so the check fails closed.
+          files=$(gh pr diff "$PR_NUMBER" --repo "$REPO" --name-only)
+
+          blocked=$(printf '%s\n' "$files" \
+            | grep -E '^(srng_web/acceptance_tests/|\.github/|\.claude/|CLAUDE\.md$)' || true)
+
+          if [ -n "$blocked" ]; then
+            echo "::error::Agent branch changed protected paths:"
+            printf '%s\n' "$blocked"
+            exit 1
+          fi
+          echo "No protected paths changed."
