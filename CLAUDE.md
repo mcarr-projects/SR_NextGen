@@ -27,6 +27,15 @@ open-ended answers, diagnose missing subskills, and schedule reviews.
 Tests need PostgreSQL and `SRNG_DB_PASSWORD`; the cloud environment's setup script
 provides both.
 
+Before running tests in a cloud session, start Postgres and install dependencies:
+
+```bash
+service postgresql start
+pip install -r srng_web/requirements-ci.txt
+```
+
+Then:
+
 ```bash
 cd srng_web
 python manage.py test
