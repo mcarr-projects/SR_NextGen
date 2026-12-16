@@ -21,3 +21,17 @@ class User(AbstractUser):
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = []
     objects = UserManager()
+
+    def approve(self):
+        self.approval_status = self.ApprovalStatus.APPROVED
+        self.is_active = True
+        self.save(update_fields=['approval_status', 'is_active'])
+
+    def reject(self):
+        self.approval_status = self.ApprovalStatus.REJECTED
+        self.is_active = False
+        self.save(update_fields=['approval_status', 'is_active'])
+
+    def sync_active_with_approval(self):
+        """Make is_active match approval_status (only approved users can log in)."""
+        self.is_active = self.approval_status == self.ApprovalStatus.APPROVED
