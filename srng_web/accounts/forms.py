@@ -10,7 +10,7 @@ class CustomUserCreationForm(UserCreationForm):
     def save(self, commit=True):
         user = super().save(commit=False)
         user.is_active = False
-        user.approval_status = User.ApprovalStatus
+        user.approval_status = User.ApprovalStatus.PENDING
 
         if commit:
             user.save()
