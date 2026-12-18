@@ -1,6 +1,6 @@
 import csv
 from django import forms
-from .models import Card, Tag
+from .models import Card, Tag, normalize_tag_name
 
 class CardCreationForm(forms.ModelForm):
     tag_names = forms.CharField(
@@ -35,8 +35,11 @@ class CardCreationForm(forms.ModelForm):
         except csv.Error:
             raise forms.ValidationError('Enter valid comma-separated tags.')
 
+        # Exact duplicates only. Case-insensitive matching is left to
+        # Tag.objects (the database's LOWER()), so this form can't disagree
+        # with the unique constraint; save_tags() collapses the rest.
         names = list(dict.fromkeys(
-            name.strip() for name in names if name.strip()
+            normalize_tag_name(name) for name in names if name.strip()
         ))
         max_length = Tag._meta.get_field('name').max_length
         if any(len(name) > max_length for name in names):
@@ -46,8 +49,8 @@ class CardCreationForm(forms.ModelForm):
         return names
 
     def save_tags(self):
-        tags = [
-            Tag.objects.get_or_create(name=name)[0]
-            for name in self.cleaned_data['tag_names']
-        ]
-        self.instance.tags.set(tags)
+        tags = {}
+        for name in self.cleaned_data['tag_names']:
+            tag = Tag.objects.get_or_create_normalized(name)[0]
+            tags.setdefault(tag.pk, tag)
+        self.instance.tags.set(tags.values())
