@@ -1,6 +1,6 @@
 import csv
 from django import forms
-from .models import Card, Tag
+from .models import Card, Tag, normalize_tag_name
 
 class CardCreationForm(forms.ModelForm):
     tag_names = forms.CharField(
@@ -35,9 +35,12 @@ class CardCreationForm(forms.ModelForm):
         except csv.Error:
             raise forms.ValidationError('Enter valid comma-separated tags.')
 
-        names = list(dict.fromkeys(
-            name.strip() for name in names if name.strip()
-        ))
+        unique_names = {}
+        for name in names:
+            name = normalize_tag_name(name)
+            if name:
+                unique_names.setdefault(name.casefold(), name)
+        names = list(unique_names.values())
         max_length = Tag._meta.get_field('name').max_length
         if any(len(name) > max_length for name in names):
             raise forms.ValidationError(
@@ -47,7 +50,7 @@ class CardCreationForm(forms.ModelForm):
 
     def save_tags(self):
         tags = [
-            Tag.objects.get_or_create(name=name)[0]
+            Tag.objects.get_or_create_normalized(name)[0]
             for name in self.cleaned_data['tag_names']
         ]
         self.instance.tags.set(tags)
