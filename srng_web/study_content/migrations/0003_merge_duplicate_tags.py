@@ -7,18 +7,42 @@ def _normalize(name):
     return " ".join(word[:1].upper() + word[1:] for word in name.split())
 
 
+def _database_lower(connection, names):
+    """LOWER() each name in the database.
+
+    Grouping uses the same LOWER() as the unique constraint added in 0004,
+    so every pair the constraint would reject is merged here, whatever the
+    database collation does with non-ASCII text.
+    """
+    if not names:
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT LOWER(n) FROM unnest(%s::text[]) WITH ORDINALITY AS t(n, i) ORDER BY i",
+            [names],
+        )
+        return [row[0] for row in cursor.fetchall()]
+
+
 def merge_duplicate_tags(apps, schema_editor):
     """Normalize tag names and merge tags that differ only by case or spacing.
 
-    The oldest tag in each group survives. Cards on the other tags move to it,
-    then the other tags are deleted.
+    The oldest tag in each group survives with its name normalized. Cards on
+    the other tags move to it, then the other tags are deleted.
+
+    This changes data one way: the reverse is a no-op, so merged tags and
+    their original spellings are not restored if the migration is rolled back.
     """
     Tag = apps.get_model("study_content", "Tag")
     CardTag = apps.get_model("study_content", "Card").tags.through
 
+    tags = list(Tag.objects.order_by("id"))
+    keys = _database_lower(
+        schema_editor.connection, [_normalize(tag.name) for tag in tags]
+    )
     groups = {}
-    for tag in Tag.objects.order_by("id"):
-        groups.setdefault(_normalize(tag.name).casefold(), []).append(tag)
+    for key, tag in zip(keys, tags):
+        groups.setdefault(key, []).append(tag)
 
     for tags in groups.values():
         survivor, duplicates = tags[0], tags[1:]

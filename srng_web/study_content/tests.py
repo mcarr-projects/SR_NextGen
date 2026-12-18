@@ -1,10 +1,13 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
+from django.forms import modelform_factory
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from .models import Card, Tag, normalize_tag_name
+from .models import Card, Tag, TagManager, TagQuerySet, normalize_tag_name
 
 
 class CardCreationTests(TestCase):
@@ -71,9 +74,62 @@ class TagNormalizationTests(TestCase):
         self.assertEqual([t.name for t in card.tags.all()], ["Python"])
 
     def test_database_rejects_case_only_duplicates(self):
+        # "PYTHON" stays distinct from "Python" after normalization, so only
+        # the case-insensitive constraint (not unique=True) can reject it.
         Tag.objects.create(name="Python")
         with self.assertRaises(IntegrityError), transaction.atomic():
-            Tag.objects.create(name="python")
+            Tag.objects.create(name="PYTHON")
+
+    def test_existing_tag_is_reused_despite_different_spacing(self):
+        existing = Tag.objects.create(name="Machine Learning")
+        self.post_card("  machine    LEARNING ")
+        self.assertEqual(Tag.objects.count(), 1)
+        self.assertEqual(list(Card.objects.get().tags.all()), [existing])
+
+    def test_concurrent_creation_returns_the_other_requests_tag(self):
+        # Simulate losing the race: the first lookup misses, then another
+        # request's "Python" exists by the time this one inserts.
+        winner = Tag.objects.create(name="Python")
+        real_first = TagQuerySet.first
+        calls = []
+
+        def first(queryset):
+            calls.append(1)
+            return None if len(calls) == 1 else real_first(queryset)
+
+        with patch.object(TagQuerySet, "first", first):
+            tag, created = Tag.objects.get_or_create_normalized("PYTHON")
+
+        self.assertEqual((tag, created), (winner, False))
+        self.assertEqual(Tag.objects.count(), 1)
+
+    def test_unicode_matching_is_the_same_in_one_entry_and_across_entries(self):
+        # Python's casefold() treats these as equal, but the database's
+        # LOWER() does not. Both paths must follow the database.
+        self.post_card("Straße, STRASSE")
+        self.post_card("strasse")
+        self.assertEqual(
+            sorted(Tag.objects.values_list("name", flat=True)),
+            ["STRASSE", "Straße"],
+        )
+        self.assertEqual(
+            Card.objects.order_by("id").last().tags.get().name, "STRASSE",
+        )
+
+    def test_model_form_normalizes_before_checking_uniqueness(self):
+        Tag.objects.create(name="Machine Learning")
+        TagForm = modelform_factory(Tag, fields=["name"])
+        for name in ("machine   learning", "MACHINE LEARNING"):
+            form = TagForm(data={"name": name})
+            self.assertFalse(form.is_valid(), name)
+        self.assertEqual(Tag.objects.count(), 1)
+
+    def test_card_is_not_saved_if_tag_assignment_fails(self):
+        with patch.object(
+            TagManager, "get_or_create_normalized", side_effect=RuntimeError("boom"),
+        ), self.assertRaises(RuntimeError):
+            self.post_card("history")
+        self.assertFalse(Card.objects.exists())
 
     def test_browse_lists_one_tag_after_mixed_case_entries(self):
         self.post_card("history")
