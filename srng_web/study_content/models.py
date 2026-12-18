@@ -1,10 +1,88 @@
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import IntegrityError, models, transaction
+from django.db.models import Value
+from django.db.models.functions import Lower
 from django.conf import settings
-# Create your models here.
+
+
+def normalize_tag_name(name):
+    """Collapse whitespace and capitalize the first letter of each word.
+
+    Only the first letter changes, so acronyms and mixed case survive:
+    "machine  learning" -> "Machine Learning", "SQL" -> "SQL", "iOS" -> "IOS".
+    """
+    return " ".join(word[:1].upper() + word[1:] for word in name.split())
+
+
+class TagQuerySet(models.QuerySet):
+    def matching(self, name):
+        """Tags equal to ``name`` under the database's LOWER().
+
+        This is the single definition of "the same tag". It is the same
+        expression as the unique constraint on Tag, so lookups, form
+        de-duplication, the merge migration and the database always agree,
+        including for non-ASCII text where Python's lower()/casefold() and
+        the database's collation can differ.
+        """
+        return self.alias(name_lower=Lower("name")).filter(
+            name_lower=Lower(Value(name, output_field=models.CharField()))
+        )
+
+
+class TagManager(models.Manager.from_queryset(TagQuerySet)):
+    def get_or_create_normalized(self, name):
+        """Return the tag matching ``name``, creating it if needed.
+
+        Safe when two requests create the same new tag at once: the loser of
+        the race hits the unique constraint, rolls back to a savepoint and
+        returns the winner's tag instead of raising.
+        """
+        name = normalize_tag_name(name)
+        tag = self.matching(name).first()
+        if tag is not None:
+            return tag, False
+        try:
+            with transaction.atomic(using=self.db):
+                return self.create(name=name), True
+        except IntegrityError:
+            tag = self.matching(name).first()
+            if tag is None:
+                raise
+            return tag, False
+
 
 class Tag(models.Model):
+    """A global tag.
+
+    Normalization (normalize_tag_name) runs in clean() and save(), so it is
+    enforced by the application, not the database: bulk_create() and
+    QuerySet.update() bypass it. Case-insensitive uniqueness is enforced by
+    the database for every write path.
+    """
+
     name = models.CharField(max_length=100, unique=True)
+
+    objects = TagManager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"),
+                name="study_content_tag_name_case_insensitive_unique",
+                violation_error_message="A tag with this name already exists.",
+            ),
+        ]
+
+    def clean(self):
+        # Runs before ModelForm uniqueness and constraint validation, so a
+        # form sees the normalized name and reports a clash as a form error
+        # rather than an IntegrityError on save.
+        super().clean()
+        self.name = normalize_tag_name(self.name)
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_tag_name(self.name)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
