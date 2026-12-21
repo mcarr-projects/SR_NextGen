@@ -16,7 +16,7 @@ class CardAdmin(admin.ModelAdmin):
 
     # Editing these would contaminate completed and scheduled reviews, so they
     # can only be set when a card is created.
-    locked_fields = ('question', 'answer', 'grading_criteria')
+    locked_fields = ('question', 'answer', 'grading_type', 'grading_criteria')
 
     def get_readonly_fields(self, request, obj=None):
         readonly_fields = super().get_readonly_fields(request, obj)

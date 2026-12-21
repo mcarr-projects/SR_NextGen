@@ -161,16 +161,20 @@ class CardAdminTests(TestCase):
         url = reverse("admin:study_content_card_change", args=[card.pk])
 
         fields = self.client.get(url).context["adminform"].form.fields
-        for name in ("question", "answer", "grading_criteria"):
+        for name in ("question", "answer", "grading_type", "grading_criteria"):
             self.assertNotIn(name, fields)
 
         response = self.client.post(
-            url, {**self.data, "tags": [tag.pk], "is_deprecated": "on"},
+            url, {
+                **self.data, "grading_type": "scaled",
+                "tags": [tag.pk], "is_deprecated": "on",
+            },
         )
         self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
         card.refresh_from_db()
         self.assertEqual(
-            (card.question, card.answer, card.grading_criteria), ("Q", "A", "C"),
+            (card.question, card.answer, card.grading_type, card.grading_criteria),
+            ("Q", "A", "binary", "C"),
         )
         self.assertEqual(card.llm_grading_info, "New info")
         self.assertEqual(list(card.tags.all()), [tag])
