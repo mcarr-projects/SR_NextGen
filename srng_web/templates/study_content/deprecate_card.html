@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+
+{% block title %}Deprecate Card{% endblock %}
+
+{% block content %}
+<h1>Deprecate Card</h1>
+
+{% if card.is_deprecated %}
+<p>This card is already deprecated.</p>
+{% else %}
+<p>Deprecate this card? It will be hidden from the card browser by default, but not deleted.
+    There is currently no button to restore it.</p>
+{% endif %}
+
+<blockquote style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ card.question }}</blockquote>
+
+{% if not card.is_deprecated %}
+<form method="post">
+    {% csrf_token %}
+    <button type="submit">Deprecate Card</button>
+</form>
+{% endif %}
+
+<p><a href="{% url 'study_content:card_browse' %}">Back to cards</a></p>
+{% endblock %}
