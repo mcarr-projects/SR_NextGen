@@ -75,7 +75,14 @@ class CardDeprecationTests(TestCase):
         self.assert_deprecated(True)
         self.assertEqual(self.card.question, "Old question")
 
-    def test_other_user_is_refused(self):
+    def test_staff_can_deprecate_another_users_card(self):
+        staff = get_user_model().objects.create(email="staff@example.com", is_staff=True)
+        self.client.force_login(staff)
+        self.assertContains(self.client.get(self.browse_url), self.url)
+        self.assertRedirects(self.client.post(self.url), self.browse_url)
+        self.assert_deprecated(True)
+
+    def test_other_non_staff_user_is_refused(self):
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(self.url).status_code, 403)
         self.assertEqual(self.client.post(self.url).status_code, 403)
@@ -104,7 +111,7 @@ class CardDeprecationTests(TestCase):
         )
         self.assertEqual(list(response.context["cards"]), [old])
 
-    def test_only_the_author_sees_the_link_and_only_on_active_cards(self):
+    def test_link_is_hidden_from_other_users_and_on_deprecated_cards(self):
         self.assertContains(self.client.get(self.browse_url), self.url)
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(self.browse_url), self.url)

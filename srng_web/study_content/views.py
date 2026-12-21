@@ -51,7 +51,7 @@ class CardBrowseView(LoginRequiredMixin, ListView):
         return context
 
 class CardDeprecateView(LoginRequiredMixin, DetailView):
-    """Confirm (GET) and deprecate (POST) a card. Only its author may do so."""
+    """Confirm (GET) and deprecate (POST) a card. Only its author or staff may do so."""
 
     model = Card
     template_name = 'study_content/deprecate_card.html'
@@ -59,7 +59,8 @@ class CardDeprecateView(LoginRequiredMixin, DetailView):
 
     def get_object(self, queryset=None):
         card = super().get_object(queryset)
-        if card.author_id != self.request.user.pk:
+        user = self.request.user
+        if not (user.is_staff or card.author_id == user.pk):
             raise PermissionDenied
         return card
 
