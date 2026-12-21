@@ -121,6 +121,34 @@ class CardDeprecationTests(TestCase):
         self.assertNotContains(response, self.url)
 
 
+class CardHtmlEscapingTests(TestCase):
+    """Cards may contain HTML code examples, which must display literally."""
+
+    def test_html_like_card_text_is_escaped(self):
+        author = get_user_model().objects.create(email="author@example.com")
+        self.client.force_login(author)
+        text_fields = ("question", "answer", "grading_criteria", "llm_grading_info")
+        card = Card.objects.create(
+            author=author, grading_type="binary",
+            **{name: f"<img src=x id={name}>" for name in text_fields},
+        )
+        card.tags.add(Tag.objects.create(name="<b>Tag</b>"))
+
+        response = self.client.get(reverse("study_content:card_browse"))
+        for name in text_fields:
+            with self.subTest(field=name):
+                self.assertContains(response, f"&lt;img src=x id={name}&gt;")
+                self.assertNotContains(response, f"<img src=x id={name}>")
+        self.assertContains(response, "&lt;b&gt;Tag&lt;/b&gt;")
+        self.assertNotContains(response, "<b>Tag</b>")
+
+        response = self.client.get(
+            reverse("study_content:deprecate_card", args=[card.pk]),
+        )
+        self.assertContains(response, "&lt;img src=x id=question&gt;")
+        self.assertNotContains(response, "<img src=x id=question>")
+
+
 class TagNormalizationTests(TestCase):
     def setUp(self):
         self.author = get_user_model().objects.create(email="author@example.com")
