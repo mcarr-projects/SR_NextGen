@@ -253,6 +253,58 @@ class TagNormalizationTests(TestCase):
         self.assertEqual([t.name for t in response.context["tags"]], ["History"])
 
 
+class CardAdminTests(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_superuser(email="admin@example.com")
+        self.client.force_login(self.admin)
+        self.data = {
+            "author": self.admin.pk,
+            "question": "New question",
+            "answer": "New answer",
+            "grading_criteria": "New criteria",
+            "llm_grading_info": "New info",
+            "length": "short",
+            "grading_type": "binary",
+        }
+
+    def test_existing_card_content_is_locked_but_other_fields_save(self):
+        card = Card.objects.create(
+            author=self.admin, question="Q", answer="A", grading_criteria="C",
+            llm_grading_info="I", grading_type="binary",
+        )
+        tag = Tag.objects.create(name="History")
+        url = reverse("admin:study_content_card_change", args=[card.pk])
+
+        fields = self.client.get(url).context["adminform"].form.fields
+        for name in ("question", "answer", "grading_type", "grading_criteria"):
+            self.assertNotIn(name, fields)
+
+        response = self.client.post(
+            url, {
+                **self.data, "grading_type": "scaled",
+                "tags": [tag.pk], "is_deprecated": "on",
+            },
+        )
+        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
+        card.refresh_from_db()
+        self.assertEqual(
+            (card.question, card.answer, card.grading_type, card.grading_criteria),
+            ("Q", "A", "binary", "C"),
+        )
+        self.assertEqual(card.llm_grading_info, "New info")
+        self.assertEqual(list(card.tags.all()), [tag])
+        self.assertTrue(card.is_deprecated)
+
+    def test_new_card_can_still_be_added(self):
+        response = self.client.post(reverse("admin:study_content_card_add"), self.data)
+        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
+        card = Card.objects.get()
+        self.assertEqual(
+            (card.question, card.answer, card.grading_criteria),
+            ("New question", "New answer", "New criteria"),
+        )
+
+
 class MergeDuplicateTagsMigrationTests(TransactionTestCase):
     migrate_from = ("study_content", "0002_tag_card_tags")
     migrate_to = ("study_content", "0003_merge_duplicate_tags")
