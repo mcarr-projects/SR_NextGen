@@ -67,8 +67,11 @@
     }
 
     #selected-question {
-        white-space: pre-wrap;
         overflow-wrap: anywhere;
+    }
+
+    .card-text {
+        white-space: pre-wrap;
     }
 
     @media (max-width: 750px) {
@@ -80,18 +83,26 @@
 
 <h1>Browse Cards</h1>
 
+{% for message in messages %}
+<p>{{ message }}</p>
+{% endfor %}
+
 <div class="card-browser">
     <section aria-labelledby="tags-heading">
         <h2 id="tags-heading">Tags</h2>
 
         <p>
-            <a href="{% url 'study_content:card_browse' %}">View All</a>
+            <a href="{% url 'study_content:card_browse' %}{% if show_deprecated %}?show_deprecated=1{% endif %}">View All</a>
         </p>
 
         <form method="get" id="tag-form" action="{% url 'study_content:card_browse' %}">
             {% for name in selected_tags %}
             <input type="hidden" name="tag" value="{{ name }}">
             {% endfor %}
+
+            {% if show_deprecated %}
+            <input type="hidden" name="show_deprecated" value="1">
+            {% endif %}
 
             <label for="tag-input">Find a tag</label>
             <input class="tag-input" id="tag-input" name="tag" list="tag-options" autocomplete="off" required>
@@ -124,11 +135,22 @@
     <section aria-labelledby="questions-heading">
         <h2 id="questions-heading">Questions</h2>
 
+        <form method="get" action="{% url 'study_content:card_browse' %}">
+            {% for name in selected_tags %}
+            <input type="hidden" name="tag" value="{{ name }}">
+            {% endfor %}
+            {% if show_deprecated %}
+            <button type="submit">Hide deprecated cards</button>
+            {% else %}
+            <button type="submit" name="show_deprecated" value="1">Show deprecated cards</button>
+            {% endif %}
+        </form>
+
         <ul class="question-list">
             {% for card in cards %}
             <li>
                 <button type="button" class="question-choice" aria-pressed="false">
-                    {{ card.question }}
+                    {% if card.is_deprecated %}[Deprecated] {% endif %}{{ card.question }}
                 </button>
                 <template>
                     <h3>Question</h3>
@@ -164,6 +186,10 @@
                     <p>Deprecated: {{ card.is_deprecated|yesno:'Yes,No' }}</p>
                     <p>Created: {{ card.created_at }}</p>
                     <p>Updated: {{ card.updated_at }}</p>
+
+                    {% if card.author_id == user.pk and not card.is_deprecated %}
+                    <p><a href="{% url 'study_content:deprecate_card' card.pk %}">Deprecate card</a></p>
+                    {% endif %}
                 </template>
             </li>
             {% empty %}
@@ -228,8 +254,9 @@
             });
 
             button.setAttribute('aria-pressed', 'true');
-            questionPanel.textContent =
-                button.nextElementSibling.content.textContent;
+            questionPanel.replaceChildren(
+                button.nextElementSibling.content.cloneNode(true)
+            );
         });
     });
 </script>
