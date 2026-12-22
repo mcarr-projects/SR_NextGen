@@ -172,19 +172,19 @@ class Card(models.Model):
 
 class DeckQuerySet(models.QuerySet):
     def visible_to(self, user):
-        """Public decks plus the user's own. Staff see every deck."""
+        """Published decks plus the user's own. Staff see every deck."""
         if user.is_staff:
             return self
         return self.filter(
-            models.Q(visibility=Deck.Visibility.PUBLIC) | models.Q(owner=user)
+            models.Q(visibility=Deck.Visibility.PUBLISHED) | models.Q(owner=user)
         )
 
 
 class Deck(models.Model):
-    """A named collection of cards, shared with everyone while public."""
+    """A named collection of cards, shared with everyone while published."""
 
     class Visibility(models.TextChoices):
-        PUBLIC = 'public', 'Public'
+        PUBLISHED = 'published', 'Published'
         PRIVATE = 'private', 'Private'
 
     owner = models.ForeignKey(
@@ -194,9 +194,9 @@ class Deck(models.Model):
     )
     name = models.CharField(max_length=100)
     visibility = models.CharField(
-        max_length=7,
+        max_length=9,
         choices=Visibility,
-        default=Visibility.PUBLIC,
+        default=Visibility.PUBLISHED,
     )
     cards = models.ManyToManyField(
         Card,
@@ -212,7 +212,7 @@ class Deck(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(visibility__in=['public', 'private']),
+                condition=models.Q(visibility__in=['published', 'private']),
                 name='study_content_deck_valid_visibility',
             ),
             models.UniqueConstraint(

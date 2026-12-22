@@ -214,7 +214,7 @@ class DeckTests(TestCase):
         self.client.post(self.manage_url, {"name": "Geography"})
         self.assertTrue(self.other.decks.filter(name="Geography").exists())
 
-    def test_list_shows_everyones_public_decks_sorted_by_name(self):
+    def test_list_shows_everyones_published_decks_sorted_by_name(self):
         algebra = Deck.objects.create(owner=self.owner, name="algebra")
         biology = Deck.objects.create(owner=self.other, name="Biology")
         response = self.client.get(self.manage_url)
@@ -223,9 +223,9 @@ class DeckTests(TestCase):
         )
         self.assertContains(response, "by other@example.com")
 
-    def test_new_decks_are_public(self):
+    def test_new_decks_are_published(self):
         self.client.post(self.manage_url, {"name": "History"})
-        self.assertEqual(Deck.objects.get(name="History").visibility, "public")
+        self.assertEqual(Deck.objects.get(name="History").visibility, "published")
 
     def test_private_deck_is_visible_only_to_owner_and_staff(self):
         self.deck.visibility = Deck.Visibility.PRIVATE
@@ -341,7 +341,7 @@ class DeckTests(TestCase):
         url = reverse("admin:study_content_deck_change", args=[self.deck.pk])
         self.assertContains(self.client.get(url), "Geography")
         response = self.client.post(reverse("admin:study_content_deck_add"), {
-            "owner": self.owner.pk, "name": "GEOGRAPHY", "visibility": "public",
+            "owner": self.owner.pk, "name": "GEOGRAPHY", "visibility": "published",
             "deckcard_set-TOTAL_FORMS": 0, "deckcard_set-INITIAL_FORMS": 0,
         })
         self.assertContains(response, "This user already has a deck with this name.")
