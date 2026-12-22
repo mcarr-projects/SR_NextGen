@@ -1,6 +1,6 @@
 import csv
 from django import forms
-from .models import Card, Tag, normalize_tag_name
+from .models import Card, Deck, Tag, normalize_tag_name
 
 class CardCreationForm(forms.ModelForm):
     tag_names = forms.CharField(
@@ -54,3 +54,26 @@ class CardCreationForm(forms.ModelForm):
             tag = Tag.objects.get_or_create_normalized(name)[0]
             tags.setdefault(tag.pk, tag)
         self.instance.tags.set(tags.values())
+
+
+class DeckCreationForm(forms.ModelForm):
+    class Meta:
+        model = Deck
+        fields = ('name',)
+        labels = {'name': 'Deck name'}
+
+
+class DeckCardsForm(forms.Form):
+    """Pick one or more cards from ``queryset``."""
+
+    cards = forms.ModelMultipleChoiceField(
+        queryset=Card.objects.none(),
+        error_messages={
+            'required': 'Select at least one card.',
+            'invalid_choice': 'One of those cards is no longer available. Try again.',
+        },
+    )
+
+    def __init__(self, *args, queryset, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['cards'].queryset = queryset

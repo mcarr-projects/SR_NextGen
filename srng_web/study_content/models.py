@@ -169,3 +169,56 @@ class Card(models.Model):
     def __str__(self):
         return self.question
 
+
+class Deck(models.Model):
+    """A user's personal collection of cards."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='decks',
+    )
+    name = models.CharField(max_length=100)
+    cards = models.ManyToManyField(
+        Card,
+        through='DeckCard',
+        related_name='decks',
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                'owner',
+                Lower('name'),
+                name='study_content_deck_owner_name_unique',
+                violation_error_message='This user already has a deck with this name.',
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class DeckCard(models.Model):
+    """A card's membership in a deck.
+
+    An explicit model so that per-deck card data, such as a position, can be
+    added later without rebuilding the relationship.
+    """
+
+    deck = models.ForeignKey(Deck, on_delete=models.CASCADE)
+    card = models.ForeignKey(Card, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['deck', 'card'],
+                name='study_content_deckcard_unique',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.deck}: {self.card}'

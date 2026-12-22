@@ -7,7 +7,7 @@ from django.forms import modelform_factory
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from .models import Card, Tag, TagManager, TagQuerySet, normalize_tag_name
+from .models import Card, Deck, Tag, TagManager, TagQuerySet, normalize_tag_name
 
 
 class CardCreationTests(TestCase):
@@ -147,6 +147,136 @@ class CardHtmlEscapingTests(TestCase):
         )
         self.assertContains(response, "&lt;img src=x id=question&gt;")
         self.assertNotContains(response, "<img src=x id=question>")
+
+
+class DeckTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.owner = User.objects.create(email="owner@example.com")
+        self.other = User.objects.create(email="other@example.com")
+        self.deck = Deck.objects.create(owner=self.owner, name="Geography")
+        self.card = self.make_card("First question")
+        self.manage_url = reverse("study_content:manage_decks")
+        self.edit_url = reverse("study_content:edit_deck", args=[self.deck.pk])
+        self.client.force_login(self.owner)
+
+    def make_card(self, question, **kwargs):
+        return Card.objects.create(
+            author=self.other, question=question, answer="A",
+            grading_type="binary", **kwargs,
+        )
+
+    def post_cards(self, action, *cards):
+        return self.client.post(
+            self.edit_url,
+            {"action": action, "cards": [card.pk for card in cards]},
+            follow=True,
+        )
+
+    def test_anonymous_visitor_is_redirected_to_login(self):
+        self.client.logout()
+        for url in (self.manage_url, self.edit_url):
+            for method in (self.client.get, self.client.post):
+                self.assertRedirects(method(url), f"{reverse('login')}?next={url}")
+
+    def test_navigation_links_to_manage_decks(self):
+        self.assertContains(
+            self.client.get(reverse("home")), f'href="{self.manage_url}"',
+        )
+
+    def test_user_can_create_a_deck(self):
+        response = self.client.post(self.manage_url, {"name": "  History "}, follow=True)
+        self.assertRedirects(response, self.manage_url)
+        self.assertContains(response, "Deck Created")
+        deck = Deck.objects.get(name="History")
+        self.assertEqual(deck.owner, self.owner)
+        self.assertContains(
+            response, reverse("study_content:edit_deck", args=[deck.pk]),
+        )
+
+    def test_blank_name_is_rejected(self):
+        response = self.client.post(self.manage_url, {"name": "   "})
+        self.assertContains(response, "This field is required.")
+        self.assertEqual(Deck.objects.count(), 1)
+
+    def test_duplicate_name_is_rejected_regardless_of_case(self):
+        response = self.client.post(self.manage_url, {"name": "geography"})
+        self.assertContains(response, "You already have a deck with this name.")
+        self.assertEqual(Deck.objects.count(), 1)
+
+    def test_two_users_can_use_the_same_name(self):
+        self.client.force_login(self.other)
+        self.client.post(self.manage_url, {"name": "Geography"})
+        self.assertTrue(self.other.decks.filter(name="Geography").exists())
+
+    def test_list_shows_only_own_decks_sorted_by_name(self):
+        algebra = Deck.objects.create(owner=self.owner, name="algebra")
+        Deck.objects.create(owner=self.other, name="Biology")
+        response = self.client.get(self.manage_url)
+        self.assertEqual(list(response.context["decks"]), [algebra, self.deck])
+
+    def test_cards_can_be_added_and_removed(self):
+        second = self.make_card("Second question")
+        third = self.make_card("Third question")
+
+        response = self.post_cards("add", self.card, second)
+        self.assertRedirects(response, self.edit_url)
+        self.assertContains(response, "Cards Added")
+        self.assertEqual(list(response.context["used_cards"]), [self.card, second])
+        self.assertEqual(list(response.context["available_cards"]), [third])
+
+        response = self.post_cards("remove", self.card)
+        self.assertContains(response, "Cards Removed")
+        self.assertEqual(list(response.context["used_cards"]), [second])
+        self.assertEqual(list(response.context["available_cards"]), [self.card, third])
+        self.assertTrue(Card.objects.filter(pk=self.card.pk).exists())
+
+    def test_adding_nothing_shows_an_error(self):
+        self.assertContains(self.post_cards("add"), "Select at least one card.")
+
+    def test_adding_a_card_twice_keeps_one_copy(self):
+        self.post_cards("add", self.card)
+        response = self.post_cards("add", self.card)
+        self.assertContains(response, "no longer available")
+        self.assertEqual(self.deck.cards.count(), 1)
+
+    def test_deprecated_cards_are_hidden_and_cannot_be_added(self):
+        retired = self.make_card("Retired question", is_deprecated=True)
+        self.assertNotContains(self.client.get(self.edit_url), "Retired question")
+        self.assertContains(self.post_cards("add", retired), "no longer available")
+        self.assertFalse(self.deck.cards.exists())
+
+        self.deck.cards.add(self.card)
+        self.assertContains(self.client.get(self.manage_url), "(1 card)")
+        self.card.is_deprecated = True
+        self.card.save()
+        self.assertNotContains(self.client.get(self.edit_url), "First question")
+        self.assertContains(self.client.get(self.manage_url), "(0 cards)")
+
+    def test_another_users_deck_is_not_found(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(self.edit_url).status_code, 404)
+        self.assertEqual(self.post_cards("add", self.card).status_code, 404)
+        self.assertFalse(self.deck.cards.exists())
+
+    def test_html_like_text_is_escaped(self):
+        Deck.objects.filter(pk=self.deck.pk).update(name="<b>Deck</b>")
+        self.make_card("<img src=x>")
+        self.assertNotContains(self.client.get(self.manage_url), "<b>Deck</b>")
+        response = self.client.get(self.edit_url)
+        self.assertNotContains(response, "<b>Deck</b>")
+        self.assertNotContains(response, "<img src=x>")
+
+    def test_admin_can_view_a_deck_and_reports_duplicate_names(self):
+        admin = get_user_model().objects.create_superuser(email="admin@example.com")
+        self.client.force_login(admin)
+        url = reverse("admin:study_content_deck_change", args=[self.deck.pk])
+        self.assertContains(self.client.get(url), "Geography")
+        response = self.client.post(reverse("admin:study_content_deck_add"), {
+            "owner": self.owner.pk, "name": "GEOGRAPHY",
+            "deckcard_set-TOTAL_FORMS": 0, "deckcard_set-INITIAL_FORMS": 0,
+        })
+        self.assertContains(response, "This user already has a deck with this name.")
 
 
 class TagNormalizationTests(TestCase):

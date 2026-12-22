@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+
+{% block title %}Manage Decks{% endblock %}
+
+{% block content %}
+<h1>Manage Decks</h1>
+
+{% for message in messages %}
+<p>{{ message }}</p>
+{% endfor %}
+
+<h2>Create Deck</h2>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Create</button>
+</form>
+
+<h2>Your Decks</h2>
+<ul>
+    {% for deck in decks %}
+    <li style="overflow-wrap: anywhere;">
+        <a href="{% url 'study_content:edit_deck' deck.pk %}">{{ deck.name }}</a>
+        ({{ deck.card_count }} card{{ deck.card_count|pluralize }})
+    </li>
+    {% empty %}
+    <li>You have no decks yet.</li>
+    {% endfor %}
+</ul>
+{% endblock %}

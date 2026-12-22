@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+
+{% block title %}Edit Deck: {{ deck.name }}{% endblock %}
+
+{% block content %}
+<style>
+    .deck-editor {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+    }
+
+    .deck-editor>section {
+        min-width: 0;
+        padding: 1rem;
+        border: 1px solid #ccc;
+    }
+
+    .deck-editor h2 {
+        margin-top: 0;
+    }
+
+    .deck-cards {
+        list-style: none;
+        padding: 0;
+        max-height: 60vh;
+        overflow-y: auto;
+    }
+
+    .deck-cards li {
+        padding: .5rem 0;
+        border-bottom: 1px solid #ccc;
+        overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 750px) {
+        .deck-editor {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+<h1 style="overflow-wrap: anywhere;">Edit Deck: {{ deck.name }}</h1>
+
+{% for message in messages %}
+<p>{{ message }}</p>
+{% endfor %}
+
+<div class="deck-editor">
+    <section aria-labelledby="used-heading">
+        <h2 id="used-heading">Cards Used</h2>
+        <form method="post">
+            {% csrf_token %}
+            <ul class="deck-cards">
+                {% for card in used_cards %}
+                <li><label><input type="checkbox" name="cards" value="{{ card.pk }}"> {{ card.pk }}: {{ card.question }}</label></li>
+                {% empty %}
+                <li>This deck has no cards yet.</li>
+                {% endfor %}
+            </ul>
+            {% if used_cards %}
+            <button type="submit" name="action" value="remove">Remove Selected Cards</button>
+            {% endif %}
+        </form>
+    </section>
+
+    <section aria-labelledby="available-heading">
+        <h2 id="available-heading">Cards to Add</h2>
+        <form method="post">
+            {% csrf_token %}
+            <ul class="deck-cards">
+                {% for card in available_cards %}
+                <li><label><input type="checkbox" name="cards" value="{{ card.pk }}"> {{ card.pk }}: {{ card.question }}</label></li>
+                {% empty %}
+                <li>No more cards to add.</li>
+                {% endfor %}
+            </ul>
+            {% if available_cards %}
+            <button type="submit" name="action" value="add">Add Selected Cards</button>
+            {% endif %}
+        </form>
+    </section>
+</div>
+
+<p><a href="{% url 'study_content:manage_decks' %}">Back to decks</a></p>
+{% endblock %}

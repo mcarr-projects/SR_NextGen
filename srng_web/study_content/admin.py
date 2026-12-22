@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Card, Tag
+from .models import Card, Deck, DeckCard, Tag
 
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
@@ -23,3 +23,17 @@ class CardAdmin(admin.ModelAdmin):
         if obj is None:
             return readonly_fields
         return (*readonly_fields, *self.locked_fields)
+
+
+class DeckCardInline(admin.TabularInline):
+    model = DeckCard
+    autocomplete_fields = ('card',)
+    extra = 0
+
+
+@admin.register(Deck)
+class DeckAdmin(admin.ModelAdmin):
+    list_display = ('id', 'name', 'owner')
+    search_fields = ('name', 'owner__email')
+    readonly_fields = ('created_at', 'updated_at')
+    inlines = (DeckCardInline,)
