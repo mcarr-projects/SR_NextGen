@@ -33,7 +33,8 @@ class DeckCardInline(admin.TabularInline):
 
 @admin.register(Deck)
 class DeckAdmin(admin.ModelAdmin):
-    list_display = ('id', 'name', 'owner')
+    list_display = ('id', 'name', 'owner', 'visibility')
+    list_filter = ('visibility',)
     search_fields = ('name', 'owner__email')
     readonly_fields = ('created_at', 'updated_at')
     inlines = (DeckCardInline,)

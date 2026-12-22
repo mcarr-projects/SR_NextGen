@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}Edit Deck: {{ deck.name }}{% endblock %}
+{% block title %}{% if can_edit %}Edit {% endif %}Deck: {{ deck.name }}{% endblock %}
 
 {% block content %}
 <style>
@@ -40,11 +40,20 @@
     }
 </style>
 
-<h1 style="overflow-wrap: anywhere;">Edit Deck: {{ deck.name }}</h1>
+<h1 style="overflow-wrap: anywhere;">{% if can_edit %}Edit {% endif %}Deck: {{ deck.name }}</h1>
+<p>{{ deck.get_visibility_display }} deck by {{ deck.owner }}</p>
 
 {% for message in messages %}
 <p>{{ message }}</p>
 {% endfor %}
+
+{% if can_edit %}
+<form method="post">
+    {% csrf_token %}
+    {{ name_form.as_p }}
+    <button type="submit" name="action" value="rename">Rename</button>
+</form>
+<br>
 
 <div class="deck-editor">
     <section aria-labelledby="used-heading">
@@ -81,6 +90,16 @@
         </form>
     </section>
 </div>
+{% else %}
+<h2>Cards</h2>
+<ul class="deck-cards">
+    {% for card in used_cards %}
+    <li>{{ card.pk }}: {{ card.question }}</li>
+    {% empty %}
+    <li>This deck has no cards yet.</li>
+    {% endfor %}
+</ul>
+{% endif %}
 
 <p><a href="{% url 'study_content:manage_decks' %}">Back to decks</a></p>
 {% endblock %}

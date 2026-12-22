@@ -170,8 +170,22 @@ class Card(models.Model):
         return self.question
 
 
+class DeckQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        """Public decks plus the user's own. Staff see every deck."""
+        if user.is_staff:
+            return self
+        return self.filter(
+            models.Q(visibility=Deck.Visibility.PUBLIC) | models.Q(owner=user)
+        )
+
+
 class Deck(models.Model):
-    """A user's personal collection of cards."""
+    """A named collection of cards, shared with everyone while public."""
+
+    class Visibility(models.TextChoices):
+        PUBLIC = 'public', 'Public'
+        PRIVATE = 'private', 'Private'
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -179,6 +193,11 @@ class Deck(models.Model):
         related_name='decks',
     )
     name = models.CharField(max_length=100)
+    visibility = models.CharField(
+        max_length=7,
+        choices=Visibility,
+        default=Visibility.PUBLIC,
+    )
     cards = models.ManyToManyField(
         Card,
         through='DeckCard',
@@ -188,8 +207,14 @@ class Deck(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = DeckQuerySet.as_manager()
+
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(visibility__in=['public', 'private']),
+                name='study_content_deck_valid_visibility',
+            ),
             models.UniqueConstraint(
                 'owner',
                 Lower('name'),
@@ -197,6 +222,9 @@ class Deck(models.Model):
                 violation_error_message='This user already has a deck with this name.',
             ),
         ]
+
+    def can_be_edited_by(self, user):
+        return user.is_staff or self.owner_id == user.pk
 
     def __str__(self):
         return self.name

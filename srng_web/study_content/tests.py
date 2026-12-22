@@ -157,7 +157,7 @@ class DeckTests(TestCase):
         self.deck = Deck.objects.create(owner=self.owner, name="Geography")
         self.card = self.make_card("First question")
         self.manage_url = reverse("study_content:manage_decks")
-        self.edit_url = reverse("study_content:edit_deck", args=[self.deck.pk])
+        self.deck_url = reverse("study_content:deck_detail", args=[self.deck.pk])
         self.client.force_login(self.owner)
 
     def make_card(self, question, **kwargs):
@@ -168,14 +168,19 @@ class DeckTests(TestCase):
 
     def post_cards(self, action, *cards):
         return self.client.post(
-            self.edit_url,
+            self.deck_url,
             {"action": action, "cards": [card.pk for card in cards]},
             follow=True,
         )
 
+    def rename(self, name):
+        return self.client.post(
+            self.deck_url, {"action": "rename", "name": name}, follow=True,
+        )
+
     def test_anonymous_visitor_is_redirected_to_login(self):
         self.client.logout()
-        for url in (self.manage_url, self.edit_url):
+        for url in (self.manage_url, self.deck_url):
             for method in (self.client.get, self.client.post):
                 self.assertRedirects(method(url), f"{reverse('login')}?next={url}")
 
@@ -191,7 +196,7 @@ class DeckTests(TestCase):
         deck = Deck.objects.get(name="History")
         self.assertEqual(deck.owner, self.owner)
         self.assertContains(
-            response, reverse("study_content:edit_deck", args=[deck.pk]),
+            response, reverse("study_content:deck_detail", args=[deck.pk]),
         )
 
     def test_blank_name_is_rejected(self):
@@ -209,18 +214,87 @@ class DeckTests(TestCase):
         self.client.post(self.manage_url, {"name": "Geography"})
         self.assertTrue(self.other.decks.filter(name="Geography").exists())
 
-    def test_list_shows_only_own_decks_sorted_by_name(self):
+    def test_list_shows_everyones_public_decks_sorted_by_name(self):
         algebra = Deck.objects.create(owner=self.owner, name="algebra")
-        Deck.objects.create(owner=self.other, name="Biology")
+        biology = Deck.objects.create(owner=self.other, name="Biology")
         response = self.client.get(self.manage_url)
-        self.assertEqual(list(response.context["decks"]), [algebra, self.deck])
+        self.assertEqual(
+            list(response.context["decks"]), [algebra, biology, self.deck],
+        )
+        self.assertContains(response, "by other@example.com")
+
+    def test_new_decks_are_public(self):
+        self.client.post(self.manage_url, {"name": "History"})
+        self.assertEqual(Deck.objects.get(name="History").visibility, "public")
+
+    def test_private_deck_is_visible_only_to_owner_and_staff(self):
+        self.deck.visibility = Deck.Visibility.PRIVATE
+        self.deck.save()
+        staff = get_user_model().objects.create(email="staff@example.com", is_staff=True)
+        for user, visible in ((self.owner, True), (staff, True), (self.other, False)):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                self.assertEqual(
+                    self.deck in self.client.get(self.manage_url).context["decks"],
+                    visible,
+                )
+                self.assertEqual(
+                    self.client.get(self.deck_url).status_code, 200 if visible else 404,
+                )
+        self.assertEqual(self.post_cards("add", self.card).status_code, 404)
+
+    def test_owner_can_rename_a_deck(self):
+        response = self.rename("  World Geography ")
+        self.assertRedirects(response, self.deck_url)
+        self.assertContains(response, "Deck Renamed")
+        self.deck.refresh_from_db()
+        self.assertEqual(self.deck.name, "World Geography")
+
+    def test_deck_name_can_change_only_in_case(self):
+        self.rename("GEOGRAPHY")
+        self.deck.refresh_from_db()
+        self.assertEqual(self.deck.name, "GEOGRAPHY")
+
+    def test_renaming_to_a_blank_or_taken_name_is_rejected(self):
+        Deck.objects.create(owner=self.owner, name="History")
+        self.assertContains(self.rename(" "), "This field is required.")
+        self.assertContains(
+            self.rename("history"), "owner already has a deck with this name.",
+        )
+        self.deck.refresh_from_db()
+        self.assertEqual(self.deck.name, "Geography")
+
+    def test_staff_can_edit_another_users_deck(self):
+        staff = get_user_model().objects.create(email="staff@example.com", is_staff=True)
+        self.client.force_login(staff)
+        self.assertContains(self.client.get(self.deck_url), "Add Selected Cards")
+        self.post_cards("add", self.card)
+        self.assertEqual(list(self.deck.cards.all()), [self.card])
+        self.rename("Staff Name")
+        self.deck.refresh_from_db()
+        self.assertEqual((self.deck.name, self.deck.owner), ("Staff Name", self.owner))
+
+    def test_other_non_staff_user_can_view_but_not_edit(self):
+        self.deck.cards.add(self.card)
+        second = self.make_card("Second question")
+        self.client.force_login(self.other)
+        response = self.client.get(self.deck_url)
+        self.assertContains(response, "First question")
+        self.assertNotContains(response, "Second question")
+        self.assertNotContains(response, "<form")
+        self.assertEqual(self.post_cards("add", second).status_code, 403)
+        self.assertEqual(self.post_cards("remove", self.card).status_code, 403)
+        self.assertEqual(self.rename("Mine now").status_code, 403)
+        self.deck.refresh_from_db()
+        self.assertEqual(self.deck.name, "Geography")
+        self.assertEqual(list(self.deck.cards.all()), [self.card])
 
     def test_cards_can_be_added_and_removed(self):
         second = self.make_card("Second question")
         third = self.make_card("Third question")
 
         response = self.post_cards("add", self.card, second)
-        self.assertRedirects(response, self.edit_url)
+        self.assertRedirects(response, self.deck_url)
         self.assertContains(response, "Cards Added")
         self.assertEqual(list(response.context["used_cards"]), [self.card, second])
         self.assertEqual(list(response.context["available_cards"]), [third])
@@ -242,7 +316,7 @@ class DeckTests(TestCase):
 
     def test_deprecated_cards_are_hidden_and_cannot_be_added(self):
         retired = self.make_card("Retired question", is_deprecated=True)
-        self.assertNotContains(self.client.get(self.edit_url), "Retired question")
+        self.assertNotContains(self.client.get(self.deck_url), "Retired question")
         self.assertContains(self.post_cards("add", retired), "no longer available")
         self.assertFalse(self.deck.cards.exists())
 
@@ -250,20 +324,14 @@ class DeckTests(TestCase):
         self.assertContains(self.client.get(self.manage_url), "(1 card)")
         self.card.is_deprecated = True
         self.card.save()
-        self.assertNotContains(self.client.get(self.edit_url), "First question")
+        self.assertNotContains(self.client.get(self.deck_url), "First question")
         self.assertContains(self.client.get(self.manage_url), "(0 cards)")
-
-    def test_another_users_deck_is_not_found(self):
-        self.client.force_login(self.other)
-        self.assertEqual(self.client.get(self.edit_url).status_code, 404)
-        self.assertEqual(self.post_cards("add", self.card).status_code, 404)
-        self.assertFalse(self.deck.cards.exists())
 
     def test_html_like_text_is_escaped(self):
         Deck.objects.filter(pk=self.deck.pk).update(name="<b>Deck</b>")
         self.make_card("<img src=x>")
         self.assertNotContains(self.client.get(self.manage_url), "<b>Deck</b>")
-        response = self.client.get(self.edit_url)
+        response = self.client.get(self.deck_url)
         self.assertNotContains(response, "<b>Deck</b>")
         self.assertNotContains(response, "<img src=x>")
 
@@ -273,7 +341,7 @@ class DeckTests(TestCase):
         url = reverse("admin:study_content_deck_change", args=[self.deck.pk])
         self.assertContains(self.client.get(url), "Geography")
         response = self.client.post(reverse("admin:study_content_deck_add"), {
-            "owner": self.owner.pk, "name": "GEOGRAPHY",
+            "owner": self.owner.pk, "name": "GEOGRAPHY", "visibility": "public",
             "deckcard_set-TOTAL_FORMS": 0, "deckcard_set-INITIAL_FORMS": 0,
         })
         self.assertContains(response, "This user already has a deck with this name.")

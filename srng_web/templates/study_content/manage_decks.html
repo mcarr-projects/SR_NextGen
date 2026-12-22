@@ -16,15 +16,15 @@
     <button type="submit">Create</button>
 </form>
 
-<h2>Your Decks</h2>
+<h2>Decks</h2>
 <ul>
     {% for deck in decks %}
     <li style="overflow-wrap: anywhere;">
-        <a href="{% url 'study_content:edit_deck' deck.pk %}">{{ deck.name }}</a>
-        ({{ deck.card_count }} card{{ deck.card_count|pluralize }})
+        <a href="{% url 'study_content:deck_detail' deck.pk %}">{{ deck.name }}</a>
+        ({{ deck.card_count }} card{{ deck.card_count|pluralize }}), by {{ deck.owner }}{% if deck.visibility == 'private' %} [Private]{% endif %}
     </li>
     {% empty %}
-    <li>You have no decks yet.</li>
+    <li>There are no decks yet.</li>
     {% endfor %}
 </ul>
 {% endblock %}

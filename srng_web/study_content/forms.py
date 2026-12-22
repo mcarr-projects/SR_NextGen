@@ -56,7 +56,7 @@ class CardCreationForm(forms.ModelForm):
         self.instance.tags.set(tags.values())
 
 
-class DeckCreationForm(forms.ModelForm):
+class DeckNameForm(forms.ModelForm):
     class Meta:
         model = Deck
         fields = ('name',)

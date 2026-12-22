@@ -7,7 +7,7 @@ from django.db.models.functions import Lower
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DetailView, ListView
-from .forms import CardCreationForm, DeckCardsForm, DeckCreationForm
+from .forms import CardCreationForm, DeckCardsForm, DeckNameForm
 from .models import Card, Deck, Tag
 
 class CardCreateView(LoginRequiredMixin, CreateView):
@@ -74,41 +74,47 @@ class CardDeprecateView(LoginRequiredMixin, DetailView):
         messages.success(request, 'Card Deprecated')
         return redirect('study_content:card_browse')
 
-class DeckManageView(LoginRequiredMixin, CreateView):
-    """List the signed-in user's decks and create new ones."""
+def save_deck(form, duplicate_message):
+    """Save a deck name form, reporting a duplicate name as a form error.
 
-    form_class = DeckCreationForm
+    The unique constraint is the only definition of a duplicate name.
+    """
+    try:
+        with transaction.atomic():
+            form.save()
+    except IntegrityError:
+        form.add_error('name', duplicate_message)
+        return False
+    return True
+
+class DeckManageView(LoginRequiredMixin, CreateView):
+    """List the decks the user can see and create new ones."""
+
+    form_class = DeckNameForm
     template_name = 'study_content/manage_decks.html'
-    success_url = reverse_lazy('study_content:manage_decks')
 
     def form_valid(self, form):
         form.instance.owner = self.request.user
-        try:
-            with transaction.atomic():
-                response = super().form_valid(form)
-        except IntegrityError:
-            # The unique constraint is the only definition of a duplicate name.
-            form.add_error('name', 'You already have a deck with this name.')
+        if not save_deck(form, 'You already have a deck with this name.'):
             return self.form_invalid(form)
-
         messages.success(self.request, 'Deck Created')
-        return response
+        return redirect('study_content:manage_decks')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['decks'] = self.request.user.decks.annotate(
+        context['decks'] = Deck.objects.visible_to(self.request.user).annotate(
             card_count=Count('cards', filter=Q(cards__is_deprecated=False)),
-        ).order_by(Lower('name'))
+        ).select_related('owner').order_by(Lower('name'), 'id')
         return context
 
-class DeckEditView(LoginRequiredMixin, DetailView):
-    """Show one of the user's own decks and add or remove its cards."""
+class DeckDetailView(LoginRequiredMixin, DetailView):
+    """Show a deck. Its owner and staff can also rename it and change its cards."""
 
-    template_name = 'study_content/edit_deck.html'
+    template_name = 'study_content/deck_detail.html'
     context_object_name = 'deck'
 
     def get_queryset(self):
-        return Deck.objects.filter(owner=self.request.user)
+        return Deck.objects.visible_to(self.request.user).select_related('owner')
 
     def get_used_cards(self):
         return self.object.cards.filter(is_deprecated=False).order_by('id')
@@ -121,23 +127,41 @@ class DeckEditView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['used_cards'] = self.get_used_cards()
-        context['available_cards'] = self.get_available_cards()
+        context['can_edit'] = self.object.can_be_edited_by(self.request.user)
+        if context['can_edit']:
+            context['available_cards'] = self.get_available_cards()
+            context['name_form'] = DeckNameForm(instance=self.object)
         return context
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
-        removing = request.POST.get('action') == 'remove'
-        queryset = self.get_used_cards() if removing else self.get_available_cards()
-        form = DeckCardsForm(request.POST, queryset=queryset)
+        if not self.object.can_be_edited_by(request.user):
+            raise PermissionDenied
 
-        if not form.is_valid():
-            for error in form.errors['cards']:
-                messages.error(request, error)
-        elif removing:
-            self.object.cards.remove(*form.cleaned_data['cards'])
-            messages.success(request, 'Cards Removed')
+        action = request.POST.get('action')
+        if action == 'rename':
+            form = DeckNameForm(request.POST, instance=self.object)
+            saved = form.is_valid() and save_deck(
+                form, "This deck's owner already has a deck with this name.",
+            )
+            success = 'Deck Renamed'
+        elif action == 'remove':
+            form = DeckCardsForm(request.POST, queryset=self.get_used_cards())
+            saved = form.is_valid()
+            if saved:
+                self.object.cards.remove(*form.cleaned_data['cards'])
+            success = 'Cards Removed'
         else:
-            self.object.cards.add(*form.cleaned_data['cards'])
-            messages.success(request, 'Cards Added')
+            form = DeckCardsForm(request.POST, queryset=self.get_available_cards())
+            saved = form.is_valid()
+            if saved:
+                self.object.cards.add(*form.cleaned_data['cards'])
+            success = 'Cards Added'
 
-        return redirect('study_content:edit_deck', self.object.pk)
+        if saved:
+            messages.success(request, success)
+        else:
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+        return redirect('study_content:deck_detail', self.object.pk)
