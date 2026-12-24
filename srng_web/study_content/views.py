@@ -4,6 +4,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.db.models.functions import Lower
+from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DetailView, ListView
@@ -88,10 +89,15 @@ def save_deck(form, duplicate_message):
     return True
 
 class DeckManageView(LoginRequiredMixin, CreateView):
-    """List the decks the user can see and create new ones."""
+    """List the decks the user can see. Staff can also create new ones."""
 
     form_class = DeckNameForm
     template_name = 'study_content/manage_decks.html'
+
+    def post(self, request, *args, **kwargs):
+        if not request.user.is_staff:
+            raise PermissionDenied
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         form.instance.owner = self.request.user
@@ -104,17 +110,17 @@ class DeckManageView(LoginRequiredMixin, CreateView):
         context = super().get_context_data(**kwargs)
         context['decks'] = Deck.objects.visible_to(self.request.user).annotate(
             card_count=Count('cards', filter=Q(cards__is_deprecated=False)),
-        ).select_related('owner').order_by(Lower('name'), 'id')
+        ).order_by(Lower('name'), 'id')
         return context
 
 class DeckDetailView(LoginRequiredMixin, DetailView):
-    """Show a deck. Its owner and staff can also rename it and change its cards."""
+    """Show a deck. Users who can edit it can also rename it and change its cards."""
 
     template_name = 'study_content/deck_detail.html'
     context_object_name = 'deck'
 
     def get_queryset(self):
-        return Deck.objects.visible_to(self.request.user).select_related('owner')
+        return Deck.objects.visible_to(self.request.user)
 
     def get_used_cards(self):
         return self.object.cards.filter(is_deprecated=False).order_by('id')
@@ -151,12 +157,14 @@ class DeckDetailView(LoginRequiredMixin, DetailView):
             if saved:
                 self.object.cards.remove(*form.cleaned_data['cards'])
             success = 'Cards Removed'
-        else:
+        elif action == 'add':
             form = DeckCardsForm(request.POST, queryset=self.get_available_cards())
             saved = form.is_valid()
             if saved:
                 self.object.cards.add(*form.cleaned_data['cards'])
             success = 'Cards Added'
+        else:
+            return HttpResponseBadRequest('Unknown deck action.')
 
         if saved:
             messages.success(request, success)

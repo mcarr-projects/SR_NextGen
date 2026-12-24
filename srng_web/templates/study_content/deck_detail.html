@@ -41,7 +41,7 @@
 </style>
 
 <h1 style="overflow-wrap: anywhere;">{% if can_edit %}Edit {% endif %}Deck: {{ deck.name }}</h1>
-<p>{{ deck.get_visibility_display }} deck by {{ deck.owner }}</p>
+<p>{{ deck.get_visibility_display }} deck</p>
 
 {% for message in messages %}
 <p>{{ message }}</p>

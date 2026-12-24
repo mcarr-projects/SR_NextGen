@@ -224,7 +224,10 @@ class Deck(models.Model):
         ]
 
     def can_be_edited_by(self, user):
-        return user.is_staff or self.owner_id == user.pk
+        """Staff can edit every deck. Owners can edit theirs while private."""
+        return user.is_staff or (
+            self.visibility == self.Visibility.PRIVATE and self.owner_id == user.pk
+        )
 
     def __str__(self):
         return self.name
