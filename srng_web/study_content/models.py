@@ -169,3 +169,87 @@ class Card(models.Model):
     def __str__(self):
         return self.question
 
+
+class DeckQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        """Published decks plus the user's own. Staff see every deck."""
+        if user.is_staff:
+            return self
+        return self.filter(
+            models.Q(visibility=Deck.Visibility.PUBLISHED) | models.Q(owner=user)
+        )
+
+
+class Deck(models.Model):
+    """A named collection of cards, shared with everyone while published."""
+
+    class Visibility(models.TextChoices):
+        PUBLISHED = 'published', 'Published'
+        PRIVATE = 'private', 'Private'
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='decks',
+    )
+    name = models.CharField(max_length=100)
+    visibility = models.CharField(
+        max_length=9,
+        choices=Visibility,
+        default=Visibility.PUBLISHED,
+    )
+    cards = models.ManyToManyField(
+        Card,
+        through='DeckCard',
+        related_name='decks',
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = DeckQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(visibility__in=['published', 'private']),
+                name='study_content_deck_valid_visibility',
+            ),
+            models.UniqueConstraint(
+                'owner',
+                Lower('name'),
+                name='study_content_deck_owner_name_unique',
+                violation_error_message='This user already has a deck with this name.',
+            ),
+        ]
+
+    def can_be_edited_by(self, user):
+        """Staff can edit every deck. Owners can edit theirs while private."""
+        return user.is_staff or (
+            self.visibility == self.Visibility.PRIVATE and self.owner_id == user.pk
+        )
+
+    def __str__(self):
+        return self.name
+
+
+class DeckCard(models.Model):
+    """A card's membership in a deck.
+
+    An explicit model so that per-deck card data, such as a position, can be
+    added later without rebuilding the relationship.
+    """
+
+    deck = models.ForeignKey(Deck, on_delete=models.CASCADE)
+    card = models.ForeignKey(Card, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['deck', 'card'],
+                name='study_content_deckcard_unique',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.deck}: {self.card}'

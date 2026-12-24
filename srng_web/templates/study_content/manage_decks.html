@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+
+{% block title %}Manage Decks{% endblock %}
+
+{% block content %}
+<h1>Manage Decks</h1>
+
+{% for message in messages %}
+<p>{{ message }}</p>
+{% endfor %}
+
+{% if user.is_staff %}
+<h2>Create Deck</h2>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Create</button>
+</form>
+{% endif %}
+
+<h2>Decks</h2>
+<ul>
+    {% for deck in decks %}
+    <li style="overflow-wrap: anywhere;">
+        <a href="{% url 'study_content:deck_detail' deck.pk %}">{{ deck.name }}</a>
+        ({{ deck.card_count }} card{{ deck.card_count|pluralize }}){% if deck.visibility == 'private' %} [Private]{% endif %}
+    </li>
+    {% empty %}
+    <li>There are no decks yet.</li>
+    {% endfor %}
+</ul>
+{% endblock %}
