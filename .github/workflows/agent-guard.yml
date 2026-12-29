@@ -30,7 +30,7 @@ jobs:
           files=$(gh pr diff "$PR_NUMBER" --repo "$REPO" --name-only)
 
           blocked=$(printf '%s\n' "$files" \
-            | grep -E '^(srng_web/acceptance_tests/|\.github/|\.claude/|CLAUDE\.md$)' || true)
+            | grep -E '^(srng_web/acceptance_tests/|\.github/|\.claude/|CLAUDE\.md$|AGENTS\.md$|srng_web/config/settings_production\.py$)' || true)
 
           if [ -n "$blocked" ]; then
             echo "::error::Agent branch changed protected paths:"
