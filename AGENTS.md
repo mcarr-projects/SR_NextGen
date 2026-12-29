@@ -69,6 +69,26 @@ behaviour or tests.
 - These conventions do not override restrictions on modifying
   owner-written acceptance tests.
 
+## Model documentation
+
+- Consult the repository-root `MODELS.md` before making model changes.
+- Update `MODELS.md` in the same PR as changes to models, fields,
+  relationships, constraints or documented design decisions.
+- Organize documentation by Django application, with schema,
+  relationships and constraints, and design decisions grouped
+  within each application.
+- Maintain a compact SQL-style schema listing, preferably one line
+  per table, including column names, PostgreSQL types, primary keys,
+  foreign keys, uniqueness and nullability.
+- Document non-obvious design decisions and the reasons behind them.
+  Avoid unnecessary explanations of routine implementation details.
+- Give each design decision one authoritative location.
+  Document cross-application relationships under the application
+  containing the foreign key.
+- Never invent design rationale. Mark unconfirmed reasoning as such
+  and ask the owner for clarification.
+- Distinguish established design decisions from proposed changes.
+
 ## Tests and migrations
 
 New behaviour gets tests. Mock LLM APIs and other network services.

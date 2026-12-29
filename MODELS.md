@@ -1,11 +1,8 @@
-# Data models
+# SR NextGen data models
 
-How SR NextGen's data is structured, and why. Field definitions live in each
-app's `models.py`. Who may do what lives in the
-[test matrices](srng_web/test_matrices/README.md).
-
-Everything here describes the current code unless it is under
-[Not settled yet](#not-settled-yet).
+Each application lists its tables, the constraints that connect them, and the
+reasons behind the design. See the [test matrices](srng_web/test_matrices/README.md)
+for permissions and workflow behavior.
 
 ```mermaid
 erDiagram
@@ -16,101 +13,158 @@ erDiagram
     Card }o--o{ Tag : "tagged with"
 ```
 
-## Rules to preserve
+## Reading the schema
 
-- **A card's question, answer, grading type and grading criteria never change
-  after creation.** Editing them would contaminate completed and scheduled
-  reviews. A card that needs different content should be replaced by a new one.
-- **Retire cards by deprecating them, not deleting them.**
-- **Two tags are the same if the database's `LOWER()` says so.** Use
-  `Tag.objects.matching()` instead of comparing names in Python.
+- Each line represents one table in PostgreSQL shorthand. Column order is for readability.
+- `PK` marks a primary key and `FK` a foreign key. Columns are `NOT NULL` unless marked `NULL`.
+- Each app lists its own join tables. Django's built-in tables appear only as foreign key targets.
+- `PROTECT` and `CASCADE` describe Django's behavior when deleting through the ORM.
+  Defaults below are model defaults. Database constraints are listed separately.
 
 ## accounts
 
-### User
+### Schema
 
-A person who signs in with an email address. There is no username.
+```sql
+accounts_user                  (id BIGINT PK, email VARCHAR(254) UNIQUE, password VARCHAR(128), first_name VARCHAR(150), last_name VARCHAR(150), is_active BOOLEAN, is_staff BOOLEAN, is_superuser BOOLEAN, ai_approval_status VARCHAR(10), date_joined TIMESTAMPTZ, last_login TIMESTAMPTZ NULL)
+accounts_user_groups           (id BIGINT PK, user_id BIGINT FK, group_id INTEGER FK)
+accounts_user_user_permissions (id BIGINT PK, user_id BIGINT FK, permission_id INTEGER FK)
+```
 
-- **AI access is separate from account access.** `ai_approval_status` records
-  only whether someone is approved for AI features. New accounts are active but
-  unapproved. The field replaced a general account approval status, because
-  access to the site is already restricted before sign-up. No AI feature exists
-  in the Django app yet, so nothing checks this field.
-- **Users with cards or decks can't be deleted.** `Card.author` and `Deck.owner`
-  both use `PROTECT`.
+### Relationships and constraints
+
+- `accounts_user_groups` links `accounts_user.id` to `auth_group.id`.
+  Each `(user_id, group_id)` pair is unique.
+- `accounts_user_user_permissions` links `accounts_user.id` to `auth_permission.id`.
+  Each `(user_id, permission_id)` pair is unique.
+
+### Design decisions
+
+#### User
+
+**Email identifies the account.** `User` inherits Django's `AbstractUser` and
+removes `username`. The unique email address serves as the login identifier.
+
+**Account activation and AI approval answer different questions.** Access to
+sign-up is already restricted. A new account can therefore be active while AI
+access remains unapproved. The former `approval_status` field became
+`ai_approval_status` to make that distinction explicit.
+
+Django defines four choices for `ai_approval_status` — `unapproved` (default),
+`pending`, `approved` and `rejected`. No Django AI feature checks this field yet.
+
+[Account model definitions](srng_web/accounts/models.py)
 
 ## study_content
 
-### Card
+### Schema
 
-One question, its reference answer and the information used to grade a response.
-A card has one author and any number of tags and decks.
+```sql
+study_content_card      (id BIGINT PK, author_id BIGINT FK, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
+study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
+study_content_deck      (id BIGINT PK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
+```
 
-- **Content is locked by the admin form, not the database.** The app has no edit
-  page, and the admin makes the four fields above read-only on existing cards.
-  Code and the Django shell can still change them, so new write paths must
-  respect the rule themselves.
-- **`llm_grading_info` is separate from `grading_criteria` and stays editable.**
-  Extra guidance for the LLM can be refined after a card is created, while the
-  criteria are locked. Tags also stay editable.
-- **`is_deprecated` retires a card without deleting it.** Deprecated cards are
-  hidden from decks and, by default, from the card browser. Their tags and deck
-  memberships are kept, so restoring a card also restores it to its decks.
-- **Deletion is still possible in the admin.** It also removes the card's deck
-  memberships. Nothing at the model level prevents it.
+### Relationships and constraints
 
-### Tag
+| Foreign key | References | Django deletion behavior |
+| --- | --- | --- |
+| `Card.author_id` | `accounts.User.id` | `PROTECT` |
+| `Deck.owner_id` | `accounts.User.id` | `PROTECT` |
+| `card_tags.card_id` | `Card.id` | `CASCADE` |
+| `card_tags.tag_id` | `Tag.id` | `CASCADE` |
+| `DeckCard.deck_id` | `Deck.id` | `CASCADE` |
+| `DeckCard.card_id` | `Card.id` | `CASCADE` |
 
-A label shared by every user and card. Tags have no owner.
+Django blocks deletion of a user who still owns a deck or authored a card.
+Deleting either end of a membership removes the join row and leaves the other
+end intact.
 
-- **Names are unique regardless of case, enforced by the database.** This stops
-  "python" and "Python" becoming separate tags. The lookup, the form and the
-  constraint share one definition because Python and PostgreSQL can disagree
-  about case in non-English text.
-- **Only the first letter of each word is capitalized.** Full title case would
-  turn "SQL" into "Sql".
-- **Name cleanup is enforced by the application only.** `bulk_create()` and
-  `QuerySet.update()` skip it, so an import that uses them must call
-  `normalize_tag_name()` first. Case-insensitive uniqueness always applies.
+| Table | Database constraint | Effect |
+| --- | --- | --- |
+| `Card` | `CHECK (length IN ('short', 'medium', 'long'))` | Every card has a recognized length. |
+| `Card` | `CHECK (grading_type IN ('binary', 'scaled'))` | Every card has a grading method. |
+| `Tag` | Unique index on `LOWER(name)` | Case variants refer to one global tag. |
+| `card_tags` | `UNIQUE (card_id, tag_id)` | A tag can appear once per card. |
+| `Deck` | `CHECK (visibility IN ('published', 'private'))` | Every deck has a recognized visibility. |
+| `Deck` | Unique index on `(owner_id, LOWER(name))` | Different owners can reuse a name. |
+| `DeckCard` | `UNIQUE (deck_id, card_id)` | A card can appear once per deck. |
 
-### Deck
+### Design decisions
 
-A named collection of cards with one owner.
+#### Card
 
-- **Ownership and visibility are independent.** Every new deck is published for
-  now, but still has an owner. The same model covers shared decks that staff
-  maintain and private decks that belong to one user.
-- **The visibility values are "published" and "private", not "public" and
-  "private".** Publishing means offering a deck for others to use.
-- **A deck can hold cards by any author.** Adding a card links to it and does not
-  copy it. Removing it from a deck, or deleting the deck, leaves the card intact.
-- **Names are unique per owner, regardless of case.** Different owners can use
-  the same name.
+**A card ID identifies a particular question and grading standard.** Changing
+either in place would make past results and future review intervals refer to
+different tasks. Preserve `question`, `answer`, `grading_type` and
+`grading_criteria` after creation. If any must change, create a new card and
+deprecate the old one.
 
-Access rules: [deck management matrix](srng_web/test_matrices/study_content/decks.md).
+The admin makes those four fields read-only on existing cards. There is no
+application edit page. The database still accepts updates, so imports, scripts
+and future edit paths must preserve this rule themselves.
 
-### DeckCard
+**Grading criteria and LLM guidance serve different purposes.** The criteria
+define what earns credit. `llm_grading_info` can clarify how the grader should
+apply those criteria without changing the standard. It stays editable, as do
+tags. Optional grading text uses an empty string for an omitted value.
 
-A card's membership in a deck. A card can appear in a deck only once.
+**Deprecation preserves the card and its relationships.** Setting
+`is_deprecated` hides the card from decks and from the default browser view.
+Existing tag and deck links remain. Clearing the flag makes the card visible
+again in every deck that still links to it. Admin deletion remains possible
+and removes those links, so use deprecation for routine retirement.
 
-- **It is an explicit model rather than an automatic join table.** Data about a
-  card within one deck, such as its position, can be added later without
-  rebuilding the relationship.
+#### Tag
 
-## Not settled yet
+**Tags share one vocabulary across users.** A tag has no owner. PostgreSQL's
+`LOWER()` determines whether two names match. Use `Tag.objects.matching()`
+for lookups so application queries and the unique index agree even when Python
+and PostgreSQL handle Unicode case differently.
 
-Planned or undecided. Don't treat these as requirements.
+**Display formatting is separate from uniqueness.** `normalize_tag_name()`
+collapses whitespace and uppercases the first letter of each word, leaving the
+rest intact. This preserves acronyms such as `SQL`. The model calls it in
+`clean()` and `save()`. Imports using `bulk_create()` or `QuerySet.update()`
+must normalize names themselves. The unique index applies to every write.
 
-- **Card replacement** is planned. How a new card links to the original is
-  undecided.
-- **Importing published decks** is planned, giving the user a private copy.
-  Whether cards are copied too, and whether users could then edit their copies,
-  is undecided. Editable copies would need reconciling with the rule that card
-  content never changes.
-- **Private cards** are deferred. Every signed-in user can see every card for now.
+#### Deck
 
-These choices are in the code, but the owner has not confirmed the reason:
+**Ownership and publication are independent.** The owner identifies whose
+collection it is. Visibility determines whether the deck is offered to other
+users. New decks default to `published`. A private deck limits access to the
+collection. Its cards retain their own authors and remain visible in the card
+browser under the usual filters.
 
-- `PROTECT` on `Card.author` and `Deck.owner`.
-- Unique deck names per owner. The pull request that added it said this lets a
-  private copy keep the original deck's name.
+See the [deck management matrix](srng_web/test_matrices/study_content/decks.md)
+for who can create, view or change each kind of deck.
+
+#### DeckCard
+
+**Adding a card creates a membership.** A deck can contain cards by any author.
+Two decks that include the same card share its ID, so deprecating that card
+affects both decks. Removing it from one deck leaves it in the other.
+
+Django generates the card–tag join table automatically. Deck membership has an
+explicit model so a property specific to one pairing, such as a card's position
+within a deck, could live on `DeckCard`. There is no position column today.
+
+[Study content model definitions](srng_web/study_content/models.py)
+
+## Open design questions
+
+The following proposals are still under discussion.
+
+- **Replacement.** How should a new card link to its predecessor? Which deck
+  memberships, if any, should move to the replacement?
+- **Deck imports.** The proposed workflow gives the importing user a private
+  deck. The preferred direction is to copy its cards too, so the user can
+  customize them independently of the published originals. Whether to copy
+  every card and how to handle edits after reviews begin remain open. Per-owner
+  name uniqueness permits reuse of the published name if the importer has no
+  deck with that name.
+- **Card privacy.** Cards currently have no visibility field. Private cards
+  are deferred. A private deck alone would leave imported cards discoverable
+  by other signed-in users.
