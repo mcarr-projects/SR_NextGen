@@ -118,10 +118,10 @@ again in every deck that still links to it. Admin deletion remains possible
 and removes those links, so use deprecation for routine retirement.
 
 **Admins can reassign a card's author.** This is kept for security and testing,
-such as taking a card with problematic content out of circulation without
-deleting it, so it can be used to test or train automated detection. Making a
-card private is not possible yet (see [Card privacy](#open-design-questions)).
-The new author gains the author's right to deprecate the card.
+such as making a card with problematic content private instead of deleting it,
+to test or train automated detection. Cards cannot be made private yet (see
+[Card privacy](#open-design-questions)). The new author gains the author's
+right to deprecate the card.
 
 #### Tag
 
