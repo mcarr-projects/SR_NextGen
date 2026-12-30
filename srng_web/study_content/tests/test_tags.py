@@ -145,7 +145,8 @@ class TagNormalizationTests(TestCase):
 
     def test_browse_lists_one_tag_after_mixed_case_entries(self):
         self.post_card("history")
-        self.post_card("History")
+        self.post_card("HISTORY")
+        self.assertEqual(Card.objects.count(), 2)
         response = self.client.get(reverse("study_content:card_browse"))
         self.assertEqual([t.name for t in response.context["tags"]], ["History"])
 

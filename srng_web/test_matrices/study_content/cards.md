@@ -55,8 +55,9 @@ References are in `CardBrowserTests` unless another class is given.
 | Card details in the page source | Include its content, length, grading fields, tags and ID | ✓ | `page_includes_each_cards_details` |
 | Select one tag | Show only cards with that tag | ✓ | `selected_tags_must_all_match` |
 | Select several tags | Show only cards with all of them | ✓ | `selected_tags_must_all_match` |
-| Request an existing tag with different case, such as `?tag=history` for History | TBD: should the filter ignore case, as tag entry does? It currently matches the exact spelling only. The page itself offers only exact names. | ? | |
-| Request an unknown tag | Show no cards and say so | ✓ | `unknown_tag_matches_no_cards` |
+| Request a tag with different case or spacing | Match it as tag entry does and show the tag's own spelling | ✓ | `tag_filter_ignores_case_and_spacing` |
+| Request the same tag in two cases | Select it once | ✓ | `tag_requested_in_two_cases_is_selected_once` |
+| Request an unknown tag, alone or with a known one | Show no cards and say so | ✓ | `unknown_tag_matches_no_cards` |
 | Tag choices | Sort by name | ✓ | `tag_choices_are_sorted_by_name` |
 | Default view | Hide deprecated cards | ✓ | `CardDeprecationTests.browse_hides_deprecated_cards_unless_asked` |
 | Show deprecated cards | Include and label them | ✓ | `CardDeprecationTests.browse_hides_deprecated_cards_unless_asked` |
@@ -64,6 +65,7 @@ References are in `CardBrowserTests` unless another class is given.
 | Markup in card text or tag name | Display it literally in the browser | ✓ | `CardHtmlEscapingTests.html_like_card_text_is_escaped` |
 | Click a question | Copy its details into the side panel | ? | Browser script, no automated test |
 | Type an unknown or already selected tag | Explain and do not submit | ? | Browser script, no automated test |
+| Type an existing tag with different case or spacing | Accept it | ? | Browser script, no automated test |
 | Remove a selected tag | Keep the other filters | ? | Browser script, no automated test |
 
 ## Deprecation
@@ -75,8 +77,8 @@ References are in `CardDeprecationTests` unless another class is given.
 | Open the deprecation page | Show the question, a warning and a button, and leave the card active | ✓ | G |
 | Confirm | Keep the card, hide it from the default view and confirm | ✓ | D |
 | Confirm | Keep the card's tags | ✓ | `CardDataIntegrityTests.deprecation_keeps_tags` |
-| GET for a card that is already deprecated | Say so, offer no button and change nothing | ✓ | `get_for_a_deprecated_card_offers_no_button` |
-| POST for a card that is already deprecated | Redirect to the browser and change nothing, including the updated time | ✓ | `post_for_a_deprecated_card_changes_nothing` |
+| GET for a card that is already deprecated | Say so, offer no button and leave the card, its tags and its decks unchanged | ✓ | `get_for_a_deprecated_card_offers_no_button` |
+| POST for a card that is already deprecated | Redirect to the browser and leave the card, its updated time, tags and decks unchanged | ✓ | `post_for_a_deprecated_card_changes_nothing` |
 | Author or staff browses a deprecated card | Hide its Deprecate link | ✓ | L |
 | GET or POST for an unknown card | 404 | ✓ | `unknown_card_is_not_found` |
 | Markup in the question | Display it literally on the deprecation page | ✓ | `CardHtmlEscapingTests.html_like_card_text_is_escaped` |
@@ -117,7 +119,7 @@ unless another class is given.
 | Quoted tag containing a comma, first or later in the list | Save it as one tag | ✓ | `quoted_tag_can_contain_a_comma` |
 | Unclosed quote or tag over 100 characters | Report error and save no card or tag | ✓ | `invalid_tag_entry_saves_no_card_or_tag` |
 | Saving tags fails unexpectedly (simulated) | Save no card | ✓ | `card_is_not_saved_if_tag_assignment_fails` |
-| Enter case variants on separate cards | List one tag choice in the card browser | ✓ | `browse_lists_one_tag_after_mixed_case_entries` |
+| Enter `history` and `HISTORY` on separate cards | Save both cards and list one tag choice in the card browser | ✓ | `browse_lists_one_tag_after_mixed_case_entries` |
 | Tag model form given a case or spacing variant | Report that the tag already exists | ✓ | `model_form_normalizes_before_checking_uniqueness` |
 | Migrate existing duplicate tags | Merge into the oldest and keep card links | ✓ | `MergeDuplicateTagsMigrationTests.duplicates_merge_into_oldest_tag_with_normalized_names` |
 

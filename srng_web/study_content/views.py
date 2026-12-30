@@ -7,9 +7,10 @@ from django.db.models.functions import Lower
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
+from django.utils.functional import cached_property
 from django.views.generic import CreateView, DetailView, ListView
 from .forms import CardCreationForm, DeckCardsForm, DeckNameForm
-from .models import Card, Deck, Tag
+from .models import Card, Deck, Tag, normalize_tag_name
 
 class CardCreateView(LoginRequiredMixin, CreateView):
     form_class = CardCreationForm
@@ -35,21 +36,37 @@ class CardBrowseView(LoginRequiredMixin, ListView):
     def show_deprecated(self):
         return self.request.GET.get('show_deprecated') == '1'
 
+    @cached_property
+    def selected_tags(self):
+        """Requested tag names mapped to their tags, or None if unknown.
+
+        Names match as they do when a card is created, so case and spacing
+        don't matter, and are listed as the tag is spelled.
+        """
+        selected = {}
+        for name in self.request.GET.getlist('tag'):
+            name = normalize_tag_name(name)
+            tag = Tag.objects.matching(name).first()
+            selected[tag.name if tag else name] = tag
+        return selected
+
     def get_queryset(self):
         cards = Card.objects.prefetch_related('tags').order_by('id')
 
         if not self.show_deprecated:
             cards = cards.filter(is_deprecated=False)
 
-        for name in self.request.GET.getlist('tag'):
-            cards = cards.filter(tags__name=name)
+        for tag in self.selected_tags.values():
+            if tag is None:
+                return cards.none()
+            cards = cards.filter(tags=tag)
 
         return cards.distinct()
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['tags'] = Tag.objects.order_by('name')
-        context['selected_tags'] = self.request.GET.getlist('tag')
+        context['selected_tags'] = list(self.selected_tags)
         context['show_deprecated'] = self.show_deprecated
         return context
 

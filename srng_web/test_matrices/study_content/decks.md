@@ -6,7 +6,7 @@ refers to `study_content/tests/test_decks.py`. Test references omit the `test_` 
 
 ## Access
 
-Owner and Other are non-staff. Staff can manage any deck. Check each write
+Owner and Other are non-staff, and Other wrote none of the cards. Staff can manage any deck. Check each write
 by direct POST. Denied writes must leave the name and membership unchanged.
 
 | Action | Staff | Owner | Other |
@@ -48,15 +48,15 @@ from the Access table is given.
 | Non-staff visits Manage Decks | List decks and hide creation form | ✓ | `non_staff_user_cannot_create_a_deck` |
 | Non-staff posts a valid name | Return 403 and save no deck | ✓ | `non_staff_user_cannot_create_a_deck` |
 | Published decks from different owners | Sort by name ignoring case | ✓ | L |
-| Deck list and detail | Omit owner email | ✓ | `deck_pages_do_not_show_owner_emails` |
+| Staff, Owner or Other opens the deck list or detail | Omit owner email | ✓ | `deck_pages_do_not_show_owner_emails` |
 | Other views published deck | Show only member cards | ✓ | R |
 | Other views published deck | Hide edit forms | ✓ | R |
 | Non-staff owner views own published deck | Hide edit forms | ✓ | O |
 | Other opens the card browser | Still shows cards from a private deck | ✓ | `DeckAccessTests.private_deck_does_not_hide_its_cards_from_the_card_browser` |
 | Authorised editor posts missing or unknown action with a valid card and name | Return 400 | ✓ | `missing_or_unknown_action_is_rejected` |
 | Same missing or unknown action | Leave name and membership unchanged | ✓ | `missing_or_unknown_action_is_rejected` |
-| Markup in deck name | No raw markup on list or detail | ✓ | `html_like_text_is_escaped` |
-| Markup in card question | No raw markup in the editor's card picker | ✓ | `html_like_text_is_escaped` |
+| Markup in deck name | Display it literally on list and detail | ✓ | `html_like_text_is_escaped` |
+| Markup in card question | Display it literally in both editor lists and the read-only list | ✓ | `html_like_text_is_escaped` |
 | Admin opens deck and submits duplicate name for same owner | Show deck, then report case-insensitive duplicate | ✓ | `admin_can_view_a_deck_and_reports_duplicate_names` |
 
 ## Names and membership
@@ -69,7 +69,7 @@ table is given. All of these edits are made by staff.
 | Create with whitespace only | Reject and create nothing | ✓ | `blank_name_is_rejected` |
 | Create or rename with more than 100 characters | Report error and save nothing | ✓ | `name_longer_than_100_characters_is_rejected` |
 | Create a case-insensitive duplicate for the same owner | Reject and create nothing | ✓ | `duplicate_name_is_rejected_regardless_of_case` |
-| Different owners use the same name | Allow both | ✓ | `two_users_can_use_the_same_name` |
+| Different owners use the same name | Keep both decks | ✓ | `two_users_can_use_the_same_name` |
 | Rename with surrounding spaces | Save the trimmed name and keep the owner | ✓ | S |
 | Change only the case of a name | Preserve the new spelling | ✓ | `deck_name_can_change_only_in_case` |
 | Rename to blank or another name held by this owner | Report error and preserve original name | ✓ | `renaming_to_a_blank_or_taken_name_is_rejected` |
