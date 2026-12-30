@@ -1,7 +1,19 @@
 from django.contrib.auth.base_user import BaseUserManager
+from django.db.models import CharField, Value
+from django.db.models.functions import Lower
 
 
 class UserManager(BaseUserManager):
+    def get_by_natural_key(self, email):
+        """Find the user for a login email, ignoring case.
+
+        Django calls this to authenticate. It uses the same expression as the
+        unique constraint on User, so it can never match two users.
+        """
+        return self.alias(email_lower=Lower("email")).get(
+            email_lower=Lower(Value(email, output_field=CharField()))
+        )
+
     def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError("Email is required")

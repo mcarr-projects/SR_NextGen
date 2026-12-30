@@ -82,6 +82,12 @@ class UserManagerTests(TestCase):
             User.objects.bulk_create([User(email="person@example.com")])
         self.assertEqual(User.objects.count(), 1)
 
+    def test_database_rejects_the_same_email_in_different_case(self):
+        User.objects.create_user("person@example.com", PASSWORD)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            User.objects.bulk_create([User(email="PERSON@example.com")])
+        self.assertEqual(User.objects.count(), 1)
+
 
 class CustomUserCreationFormTests(TestCase):
     def test_save_creates_active_ai_unapproved_user(self):
@@ -111,10 +117,11 @@ class SignUpTests(AccountTestCase):
             **extra,
         })
 
-    def test_signed_out_home_page_links_to_sign_up_and_log_in(self):
+    def test_signed_out_home_page_links_to_the_account_pages(self):
         response = self.client.get(reverse("home"))
-        self.assertContains(response, f'href="{reverse("signup")}"')
-        self.assertContains(response, f'href="{reverse("login")}"')
+        for name in ("signup", "login", "password_reset"):
+            with self.subTest(page=name):
+                self.assertContains(response, f'href="{reverse(name)}"')
 
     def test_page_asks_only_for_email_and_password(self):
         response = self.client.get(reverse("signup"))
@@ -127,8 +134,10 @@ class SignUpTests(AccountTestCase):
 
     def test_valid_sign_up_creates_an_account_without_signing_in(self):
         response = self.sign_up()
-        # Also loads the confirmation page and expects a 200.
         self.assertRedirects(response, reverse("signup_complete"))
+        self.assertContains(
+            self.client.get(response.url), "awaiting AI access approval",
+        )
         user = User.objects.get()
         self.assertEqual(user.email, "new@example.com")
         self.assert_password(user, PASSWORD)
@@ -154,6 +163,20 @@ class SignUpTests(AccountTestCase):
         )
         self.assertEqual(User.objects.get(), existing)
         self.assert_password(existing, PASSWORD)
+
+    def test_registered_email_in_different_case_is_rejected(self):
+        existing = User.objects.create_user("new@example.com", PASSWORD)
+        response = self.sign_up("NEW@example.com", NEW_PASSWORD)
+        self.assertContains(response, "User with this Email already exists.", count=1)
+        self.assertEqual(User.objects.get(), existing)
+        self.assert_password(existing, PASSWORD)
+
+    def test_email_keeps_its_capitals_and_works_as_typed(self):
+        self.sign_up("Pat.Jones@EXAMPLE.com")
+        user = User.objects.get()
+        self.assertEqual(user.email, "Pat.Jones@example.com")
+        self.sign_in("Pat.Jones@EXAMPLE.com")
+        self.assert_signed_in_as(user)
 
     def test_missing_or_malformed_email_is_rejected(self):
         for email, code in (("", "required"), ("not-an-email", "invalid")):
@@ -192,6 +215,17 @@ class SignInTests(AccountTestCase):
         self.assertContains(
             self.client.get(reverse("home")), "Logged in as person@example.com",
         )
+
+    def test_email_case_does_not_matter(self):
+        mixed = User.objects.create_user("Mixed.Case@example.com", PASSWORD)
+        for email, user in (
+            ("PERSON@EXAMPLE.COM", self.user),
+            ("mixed.case@example.com", mixed),
+        ):
+            with self.subTest(email=email):
+                self.client.logout()
+                self.sign_in(email)
+                self.assert_signed_in_as(user)
 
     def test_ai_approval_does_not_affect_sign_in(self):
         for status in User.AIApprovalStatus.values:
@@ -280,6 +314,10 @@ class PasswordTests(AccountTestCase):
         self.assertRedirects(response, reverse("password_reset_done"))
         self.assertEqual([m.to for m in mail.outbox], [["person@example.com"]])
         self.assert_password(self.user, PASSWORD)
+
+    def test_reset_ignores_email_case(self):
+        self.request_reset("PERSON@example.com")
+        self.assertEqual([m.to for m in mail.outbox], [["person@example.com"]])
 
     def test_reset_does_not_reveal_unknown_or_inactive_accounts(self):
         User.objects.create_user("inactive@example.com", PASSWORD, is_active=False)
@@ -473,6 +511,22 @@ class UserAdminTests(AccountTestCase):
                     "User with this Email already exists.",
                 )
                 self.assertEqual(self.users_without_dates(), before)
+
+    def test_registered_email_in_different_case_is_reported(self):
+        before = self.users_without_dates()
+        for name, submit in (
+            ("add", lambda: self.add_user("PERSON@example.com")),
+            ("change", lambda: self.change_user(email="ADMIN@example.com")),
+        ):
+            with self.subTest(form=name):
+                self.assertContains(submit(), "User with this Email already exists.")
+                self.assertEqual(self.users_without_dates(), before)
+
+    def test_admin_can_change_the_case_of_an_email(self):
+        response = self.change_user(email="Person@example.com")
+        self.assertRedirects(response, self.changelist)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "Person@example.com")
 
     def test_admin_can_set_each_ai_approval_status(self):
         # Ends on the default so that every submission changes the stored value.

@@ -37,6 +37,8 @@ accounts_user_user_permissions (id BIGINT PK, user_id BIGINT FK, permission_id I
   Each `(user_id, group_id)` pair is unique.
 - `accounts_user_user_permissions` links `accounts_user.id` to `auth_permission.id`.
   Each `(user_id, permission_id)` pair is unique.
+- `accounts_user` has a unique index on `LOWER(email)`, so addresses that differ
+  only in case cannot belong to two users.
 
 ### Design decisions
 
@@ -44,6 +46,12 @@ accounts_user_user_permissions (id BIGINT PK, user_id BIGINT FK, permission_id I
 
 **Email identifies the account.** `User` inherits Django's `AbstractUser` and
 removes `username`. The unique email address serves as the login identifier.
+
+**Email case is ignored but preserved.** The stored address keeps the capitals
+typed before the `@`. Login uses `User.objects.get_by_natural_key()`, which
+compares with the same `LOWER()` expression as the unique index. Compare emails
+the same way elsewhere. `email` also stays `unique=True` because Django's system
+checks require it for the login field.
 
 **Account activation and AI approval answer different questions.** Access to
 sign-up is already restricted. A new account can therefore be active while AI
