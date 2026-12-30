@@ -28,14 +28,19 @@ class CardCreationTests(TestCase):
         self.assertFalse(Card.objects.exists())
 
     def test_signed_in_user_can_save_a_card(self):
-        response = self.client.post(self.url, self.data, follow=True)
-        self.assertRedirects(response, self.url)
-        self.assertContains(response, "Card Created")
-        card = Card.objects.get()
-        self.assertEqual(card.author, self.author)
-        self.assertEqual(card.question, "What is the capital of Japan?")
-        self.assertEqual(card.answer, "Tokyo")
-        self.assertFalse(card.is_deprecated)
+        staff = get_user_model().objects.create(email="staff@example.com", is_staff=True)
+        for user in (self.author, staff):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                response = self.client.post(self.url, self.data, follow=True)
+                self.assertRedirects(response, self.url)
+                self.assertContains(response, "Card Created")
+                card = Card.objects.get(author=user)
+                self.assertEqual(
+                    (card.question, card.answer, card.length, card.grading_type),
+                    ("What is the capital of Japan?", "Tokyo", "short", "binary"),
+                )
+                self.assertFalse(card.is_deprecated)
 
     def test_all_fields_are_saved_without_surrounding_whitespace(self):
         self.client.post(self.url, {
@@ -57,21 +62,47 @@ class CardCreationTests(TestCase):
         self.assertFalse(card.tags.exists())
 
     def test_missing_or_invalid_fields_are_rejected(self):
-        for field, value in (
-            ("question", ""), ("question", " \n "),
-            ("answer", ""), ("answer", " \n "),
-            ("length", ""), ("length", "huge"),
-            ("grading_type", ""), ("grading_type", "vibes"),
+        required = "This field is required."
+        invalid = "Select a valid choice."
+        omitted = object()
+        for field, value, error in (
+            ("question", omitted, required), ("question", "", required),
+            ("question", " \n ", required),
+            ("answer", omitted, required), ("answer", "", required),
+            ("answer", " \n ", required),
+            ("length", omitted, required), ("length", "", required),
+            ("length", "huge", invalid),
+            ("grading_type", omitted, required), ("grading_type", "", required),
+            ("grading_type", "vibes", invalid),
         ):
-            with self.subTest(field=field, value=value):
-                response = self.client.post(self.url, {**self.data, field: value})
-                self.assertEqual(response.status_code, 200)
+            data = {**self.data, field: value}
+            if value is omitted:
+                del data[field]
+            with self.subTest(
+                field=field, value="omitted" if value is omitted else value,
+            ):
+                response = self.client.post(self.url, data)
+                self.assertContains(response, error, count=1)
                 self.assertEqual(list(response.context["form"].errors), [field])
                 self.assertFalse(Card.objects.exists())
 
     def test_rejected_card_keeps_what_was_typed(self):
-        response = self.client.post(self.url, {**self.data, "answer": ""})
-        self.assertContains(response, "What is the capital of Japan?")
+        typed = {
+            "question": "Typed question", "answer": "Typed answer",
+            "length": "long", "grading_criteria": "Typed criteria",
+            "llm_grading_info": "Typed info", "tag_names": "typed, tags",
+        }
+        response = self.client.post(self.url, {**typed, "grading_type": "vibes"})
+        for name in ("question", "answer", "grading_criteria", "llm_grading_info"):
+            with self.subTest(field=name):
+                self.assertContains(response, f"{typed[name]}</textarea>")
+        self.assertContains(response, '<option value="long" selected>')
+        self.assertContains(response, 'value="typed, tags"')
+
+        response = self.client.post(
+            self.url, {**typed, "answer": "", "grading_type": "scaled"},
+        )
+        self.assertContains(response, '<option value="scaled" selected>')
 
     def test_author_and_deprecation_cannot_be_set_by_the_request(self):
         other = get_user_model().objects.create(email="other@example.com")
@@ -131,25 +162,30 @@ class CardBrowserTests(TestCase):
                 self.assertNotContains(response, self.author.email)
                 self.assertNotContains(response, self.other.email)
 
-    def test_card_details_are_shown(self):
+    def test_page_includes_each_cards_details(self):
         card = self.make_card(
             "Detailed question", answer="Detailed answer", length="medium",
             grading_type="scaled", grading_criteria="Detailed criteria",
             llm_grading_info="Detailed info",
         )
         card.tags.add(Tag.objects.create(name="History"))
-        response = self.browse("History")
+        html = self.browse("History").content.decode()
+        # The hidden block that the browser script copies into the side panel.
+        self.assertEqual(html.count("<template>"), 1)
+        details = html.split("<template>")[1].split("</template>")[0]
         for text in (
             "Detailed question", "Detailed answer", "Medium", "Scaled",
-            "Detailed criteria", "Detailed info", f"ID: {card.pk}",
+            "Detailed criteria", "Detailed info", "History", f"ID: {card.pk}",
         ):
             with self.subTest(text=text):
-                self.assertContains(response, text)
+                self.assertIn(text, details)
 
     def test_selected_tags_must_all_match(self):
         history, japan = (Tag.objects.create(name=n) for n in ("History", "Japan"))
         self.first.tags.add(history, japan)
         self.second.tags.add(history)
+        self.make_card("Untagged question")
+        self.make_card("Other tag question").tags.add(japan)
         self.assertEqual(
             list(self.browse("History").context["cards"]), [self.first, self.second],
         )
@@ -202,6 +238,10 @@ class CardDeprecationTests(TestCase):
     def test_get_asks_for_confirmation_without_deprecating(self):
         response = self.client.get(self.url)
         self.assertContains(response, "Old question")
+        self.assertContains(response, "Deprecate this card?")
+        self.assertContains(
+            response, '<button type="submit">Deprecate Card</button>', html=True,
+        )
         self.assert_deprecated(False)
 
     def test_author_can_deprecate_and_card_is_kept(self):
@@ -212,16 +252,21 @@ class CardDeprecationTests(TestCase):
         self.assert_deprecated(True)
         self.assertEqual(self.card.question, "Old question")
 
-    def test_deprecating_again_changes_nothing(self):
+    def test_get_for_a_deprecated_card_offers_no_button(self):
         self.client.post(self.url)
-        self.card.refresh_from_db()
-        updated_at = self.card.updated_at
+        before = Card.objects.values().get()
         response = self.client.get(self.url)
         self.assertContains(response, "This card is already deprecated.")
         self.assertNotContains(response, "<form")
+        self.assertNotContains(response, "<button")
+        self.assertEqual(Card.objects.values().get(), before)
+
+    def test_post_for_a_deprecated_card_changes_nothing(self):
+        self.client.post(self.url)
+        before = Card.objects.values().get()
+        self.assertTrue(before["is_deprecated"])
         self.assertRedirects(self.client.post(self.url), self.browse_url)
-        self.assert_deprecated(True)
-        self.assertEqual(self.card.updated_at, updated_at)
+        self.assertEqual(Card.objects.values().get(), before)
 
     def test_staff_can_deprecate_another_users_card(self):
         staff = get_user_model().objects.create(email="staff@example.com", is_staff=True)
@@ -239,6 +284,7 @@ class CardDeprecationTests(TestCase):
 
     def test_unknown_card_is_not_found(self):
         url = reverse("study_content:deprecate_card", args=[self.card.pk + 1])
+        self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.client.post(url).status_code, 404)
 
     def test_browse_hides_deprecated_cards_unless_asked(self):
@@ -253,6 +299,7 @@ class CardDeprecationTests(TestCase):
         tag = Tag.objects.create(name="History")
         old = self.make_card("Retired question", is_deprecated=True)
         old.tags.add(tag)
+        self.make_card("Untagged retired question", is_deprecated=True)
         response = self.client.get(self.browse_url, {"tag": "History"})
         self.assertEqual(list(response.context["cards"]), [])
         response = self.client.get(
@@ -264,10 +311,15 @@ class CardDeprecationTests(TestCase):
         self.assertContains(self.client.get(self.browse_url), self.url)
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(self.browse_url), self.url)
+        staff = get_user_model().objects.create(email="staff@example.com", is_staff=True)
         self.client.force_login(self.author)
         self.client.post(self.url)
-        response = self.client.get(self.browse_url, {"show_deprecated": "1"})
-        self.assertNotContains(response, self.url)
+        for user in (self.author, staff):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                response = self.client.get(self.browse_url, {"show_deprecated": "1"})
+                self.assertContains(response, "Old question")
+                self.assertNotContains(response, self.url)
 
 
 class CardHtmlEscapingTests(TestCase):
@@ -344,39 +396,59 @@ class CardAdminTests(TestCase):
         card.refresh_from_db()
         self.assertFalse(card.is_deprecated)
 
+    def test_length_of_an_existing_card_can_be_changed(self):
+        card = Card.objects.create(
+            author=self.admin, question="Q", answer="A", grading_type="binary",
+        )
+        url = reverse("admin:study_content_card_change", args=[card.pk])
+        response = self.client.post(url, {**self.data, "length": "long"})
+        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
+        card.refresh_from_db()
+        self.assertEqual(card.length, "long")
+
     def test_new_card_can_still_be_added(self):
-        response = self.client.post(reverse("admin:study_content_card_add"), self.data)
+        author = get_user_model().objects.create(email="author@example.com")
+        tag = Tag.objects.create(name="History")
+        response = self.client.post(reverse("admin:study_content_card_add"), {
+            **self.data, "author": author.pk, "length": "long",
+            "grading_type": "scaled", "tags": [tag.pk],
+        })
         self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
         card = Card.objects.get()
         self.assertEqual(
-            (card.question, card.answer, card.grading_criteria),
-            ("New question", "New answer", "New criteria"),
+            (card.author, card.question, card.answer, card.length, card.grading_type,
+             card.grading_criteria, card.llm_grading_info),
+            (author, "New question", "New answer", "long", "scaled",
+             "New criteria", "New info"),
         )
+        self.assertEqual(list(card.tags.all()), [tag])
 
     def test_cards_can_be_deleted_keeping_their_decks_and_tags(self):
-        delete_selected = {"action": "delete_selected", "post": "yes"}
-        for name in ("single", "bulk"):
-            with self.subTest(name=name):
-                card = Card.objects.create(
-                    author=self.admin, question="Q", answer="A", grading_type="binary",
-                )
-                deck = Deck.objects.create(owner=self.admin, name=name)
-                deck.cards.add(card)
-                tag = Tag.objects.create(name=name)
-                card.tags.add(tag)
-                changelist = reverse("admin:study_content_card_changelist")
-                if name == "single":
-                    url = reverse("admin:study_content_card_delete", args=[card.pk])
-                    response = self.client.post(url, {"post": "yes"})
-                else:
-                    response = self.client.post(
-                        changelist, {**delete_selected, "_selected_action": [card.pk]},
-                    )
-                self.assertRedirects(response, changelist)
-                self.assertFalse(Card.objects.exists())
-                self.assertTrue(Deck.objects.filter(pk=deck.pk).exists())
-                self.assertFalse(deck.cards.exists())
-                self.assertTrue(Tag.objects.filter(pk=tag.pk).exists())
+        changelist = reverse("admin:study_content_card_changelist")
+        deck = Deck.objects.create(owner=self.admin, name="Deck")
+        tag = Tag.objects.create(name="History")
+        kept, single, *selected = (
+            Card.objects.create(
+                author=self.admin, question=f"Q{n}", answer="A", grading_type="binary",
+            ) for n in range(4)
+        )
+        deck.cards.set([kept, single, *selected])
+        tag.cards.set([kept, single, *selected])
+
+        url = reverse("admin:study_content_card_delete", args=[single.pk])
+        self.assertRedirects(self.client.post(url, {"post": "yes"}), changelist)
+        self.assertCountEqual(Card.objects.all(), [kept, *selected])
+
+        response = self.client.post(changelist, {
+            "action": "delete_selected", "post": "yes",
+            "_selected_action": [card.pk for card in selected],
+        })
+        self.assertRedirects(response, changelist)
+        self.assertEqual(Card.objects.get(), kept)
+
+        # Fetching both again also shows that neither was deleted.
+        self.assertEqual(Deck.objects.get().cards.get(), kept)
+        self.assertEqual(Tag.objects.get().cards.get(), kept)
 
     def test_deleting_a_card_requires_admin_permission(self):
         card = Card.objects.create(

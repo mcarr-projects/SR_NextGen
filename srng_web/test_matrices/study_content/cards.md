@@ -37,12 +37,12 @@ References are in `CardCreationTests`.
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Anonymous GET or POST | Redirect to login and save nothing | ✓ | `anonymous_visitor_is_redirected_to_login` |
-| Any signed-in user submits a valid card | Save an active card, assign the creator and confirm | ✓ | `signed_in_user_can_save_a_card` |
+| Staff or non-staff user submits a valid card | Save an active card, assign the creator and confirm | ✓ | `signed_in_user_can_save_a_card` |
 | Surrounding whitespace in text fields | Save the trimmed text | ✓ | `all_fields_are_saved_without_surrounding_whitespace` |
 | Omit criteria, LLM guidance and tags | Save empty strings and no tags | ✓ | `optional_fields_can_be_left_out` |
-| Blank or whitespace-only question or answer | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
-| Missing or unrecognised length or grading type | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
-| Form is rejected | Keep what was typed | ✓ | `rejected_card_keeps_what_was_typed` |
+| Omitted, blank or whitespace-only question or answer | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
+| Omitted, blank or unrecognised length or grading type | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
+| Form is rejected | Refill every valid field, including tags | ✓ | `rejected_card_keeps_what_was_typed` |
 | Request also sends an author or deprecated flag | Ignore both | ✓ | `author_and_deprecation_cannot_be_set_by_the_request` |
 
 ## Browsing
@@ -52,16 +52,17 @@ References are in `CardBrowserTests` unless another class is given.
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Signed-in home page | Links to View Cards and Add Card | ✓ | `navigation_links_to_card_pages` |
-| Open a card's details | Include its content, grading fields and ID | ✓ | `card_details_are_shown` |
+| Card details in the page source | Include its content, length, grading fields, tags and ID | ✓ | `page_includes_each_cards_details` |
 | Select one tag | Show only cards with that tag | ✓ | `selected_tags_must_all_match` |
 | Select several tags | Show only cards with all of them | ✓ | `selected_tags_must_all_match` |
+| Request an existing tag with different case, such as `?tag=history` for History | TBD: should the filter ignore case, as tag entry does? It currently matches the exact spelling only. The page itself offers only exact names. | ? | |
 | Request an unknown tag | Show no cards and say so | ✓ | `unknown_tag_matches_no_cards` |
 | Tag choices | Sort by name | ✓ | `tag_choices_are_sorted_by_name` |
 | Default view | Hide deprecated cards | ✓ | `CardDeprecationTests.browse_hides_deprecated_cards_unless_asked` |
 | Show deprecated cards | Include and label them | ✓ | `CardDeprecationTests.browse_hides_deprecated_cards_unless_asked` |
 | Show deprecated cards with a tag selected | Apply both filters | ✓ | `CardDeprecationTests.deprecated_filter_combines_with_tags` |
 | Markup in card text or tag name | Display it literally in the browser | ✓ | `CardHtmlEscapingTests.html_like_card_text_is_escaped` |
-| Click a question | Show its details in the side panel | ? | Browser script, no automated test |
+| Click a question | Copy its details into the side panel | ? | Browser script, no automated test |
 | Type an unknown or already selected tag | Explain and do not submit | ? | Browser script, no automated test |
 | Remove a selected tag | Keep the other filters | ? | Browser script, no automated test |
 
@@ -71,12 +72,13 @@ References are in `CardDeprecationTests` unless another class is given.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Open the deprecation page | Ask for confirmation and change nothing | ✓ | G |
+| Open the deprecation page | Show the question, a warning and a button, and leave the card active | ✓ | G |
 | Confirm | Keep the card, hide it from the default view and confirm | ✓ | D |
 | Confirm | Keep the card's tags | ✓ | `CardDataIntegrityTests.deprecation_keeps_tags` |
-| Open or confirm for a deprecated card | Say so, offer no button and leave the card untouched | ✓ | `deprecating_again_changes_nothing` |
-| Browse a deprecated card | Hide its Deprecate link | ✓ | L |
-| Unknown card | 404 | ✓ | `unknown_card_is_not_found` |
+| GET for a card that is already deprecated | Say so, offer no button and change nothing | ✓ | `get_for_a_deprecated_card_offers_no_button` |
+| POST for a card that is already deprecated | Redirect to the browser and change nothing, including the updated time | ✓ | `post_for_a_deprecated_card_changes_nothing` |
+| Author or staff browses a deprecated card | Hide its Deprecate link | ✓ | L |
+| GET or POST for an unknown card | 404 | ✓ | `unknown_card_is_not_found` |
 | Markup in the question | Display it literally on the deprecation page | ✓ | `CardHtmlEscapingTests.html_like_card_text_is_escaped` |
 
 ## Admin
@@ -85,13 +87,16 @@ References are in `CardAdminTests`.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Add a card | Accept all content fields | ✓ | `new_card_can_still_be_added` |
+| Add a card | Save the author, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
 | Change question, answer, grading type or criteria on an existing card | Offer no field and ignore submitted values | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change LLM guidance, tags or deprecated flag | Save | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
+| Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
+| Change the author of an existing card | TBD: should admins be able to reassign a card? It is currently allowed, and moves the right to deprecate to the new author. | ? | |
 | Restore a deprecated card | Clear the flag | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
-| Delete one card or a selection | Delete the cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
+| Delete one card or a selection | Delete only those cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
 | Delete as non-staff | Redirect to admin login and keep the card | ✓ | `deleting_a_card_requires_admin_permission` |
 | Delete as staff without the delete permission | 403 and keep the card | ✓ | `deleting_a_card_requires_admin_permission` |
+| Delete as staff with only the delete permission | Delete the card | ✓ | `deleting_a_card_requires_admin_permission` |
 
 ## Tags
 
@@ -101,18 +106,19 @@ unless another class is given.
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Enter new tags | Collapse spaces and capitalise each word's first letter | ✓ | `new_tags_are_saved_normalized` |
-| Tag contains other capitals or symbols | Leave them as typed | ✓ | `normalize_capitalizes_first_letters_and_keeps_the_rest` |
+| Enter new tags with other capitals or symbols, such as `postgreSQL` or `c++` | Change only the first letter | ✓ | `new_tags_are_saved_normalized`, `normalize_capitalizes_first_letters_and_keeps_the_rest` |
 | Enter an existing tag with different case | Reuse the existing tag | ✓ | `existing_tag_is_reused_regardless_of_case` |
 | Enter an existing tag with different spacing | Reuse the existing tag | ✓ | `existing_tag_is_reused_despite_different_spacing` |
 | Enter case variants together | Save one tag | ✓ | `case_variants_in_one_entry_become_one_tag` |
-| Non-ASCII case variants | Follow the database's `LOWER()` in every path | ✓ | `unicode_matching_is_the_same_in_one_entry_and_across_entries` |
-| Two requests create the same tag at once | Both use one tag | ✓ | `concurrent_creation_returns_the_other_requests_tag` |
+| Enter `Straße` and `STRASSE`, together or on separate cards | Keep two tags, as the database's `LOWER()` does | ✓ | `unicode_matching_is_the_same_in_one_entry_and_across_entries` |
+| Lookup misses a tag that exists by the time of the insert (simulated in one request) | Recover and return the existing tag | ✓ | `simulated_lost_race_returns_the_existing_tag` |
+| Two requests really create the same tag at the same time | Both succeed and share one tag | ? | Not tested. The row above checks only the recovery step. |
 | Blank entries between commas | Ignore them | ✓ | `blank_entries_are_ignored` |
 | Quoted tag containing a comma, first or later in the list | Save it as one tag | ✓ | `quoted_tag_can_contain_a_comma` |
 | Unclosed quote or tag over 100 characters | Report error and save no card or tag | ✓ | `invalid_tag_entry_saves_no_card_or_tag` |
-| Saving tags fails unexpectedly | Save no card | ✓ | `card_is_not_saved_if_tag_assignment_fails` |
-| Mixed-case entries across cards | Offer one tag in the browser | ✓ | `browse_lists_one_tag_after_mixed_case_entries` |
-| Tag model form given a case or spacing variant | Report a duplicate | ✓ | `model_form_normalizes_before_checking_uniqueness` |
+| Saving tags fails unexpectedly (simulated) | Save no card | ✓ | `card_is_not_saved_if_tag_assignment_fails` |
+| Enter case variants on separate cards | List one tag choice in the card browser | ✓ | `browse_lists_one_tag_after_mixed_case_entries` |
+| Tag model form given a case or spacing variant | Report that the tag already exists | ✓ | `model_form_normalizes_before_checking_uniqueness` |
 | Migrate existing duplicate tags | Merge into the oldest and keep card links | ✓ | `MergeDuplicateTagsMigrationTests.duplicates_merge_into_oldest_tag_with_normalized_names` |
 
 ## Data integrity
