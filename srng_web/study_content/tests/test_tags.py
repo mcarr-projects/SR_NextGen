@@ -107,6 +107,27 @@ class TagNormalizationTests(TestCase):
             self.post_card("history")
         self.assertFalse(Card.objects.exists())
 
+    def test_blank_entries_are_ignored(self):
+        self.post_card(" , history,, ")
+        self.assertEqual([t.name for t in Card.objects.get().tags.all()], ["History"])
+
+    def test_quoted_tag_can_contain_a_comma(self):
+        self.post_card('"Paris, France", history')
+        self.assertEqual(
+            sorted(t.name for t in Card.objects.get().tags.all()),
+            ["History", "Paris, France"],
+        )
+
+    def test_invalid_tag_entry_saves_no_card_or_tag(self):
+        for tag_names, error in (
+            ('history,"unclosed', "Enter valid comma-separated tags."),
+            (f"history, {'x' * 101}", "Each tag must be at most 100 characters."),
+        ):
+            with self.subTest(error=error):
+                self.assertContains(self.post_card(tag_names), error)
+                self.assertFalse(Card.objects.exists())
+                self.assertFalse(Tag.objects.exists())
+
     def test_browse_lists_one_tag_after_mixed_case_entries(self):
         self.post_card("history")
         self.post_card("History")
