@@ -4,15 +4,23 @@ from django.db.models.functions import Lower
 
 
 class UserManager(BaseUserManager):
-    def get_by_natural_key(self, email):
-        """Find the user for a login email, ignoring case.
+    def matching(self, email):
+        """Users with this email, ignoring case.
 
-        Django calls this to authenticate. It uses the same expression as the
-        unique constraint on User, so it can never match two users.
+        It uses the same expression as the unique constraint on User, so it
+        can never match two users.
         """
-        return self.alias(email_lower=Lower("email")).get(
+        return self.alias(email_lower=Lower("email")).filter(
             email_lower=Lower(Value(email, output_field=CharField()))
         )
+
+    # Django calls these to authenticate. The async version does not use the
+    # sync one, so both need overriding.
+    def get_by_natural_key(self, email):
+        return self.matching(email).get()
+
+    async def aget_by_natural_key(self, email):
+        return await self.matching(email).aget()
 
     def create_user(self, email, password=None, **extra_fields):
         if not email:

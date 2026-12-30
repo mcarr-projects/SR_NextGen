@@ -48,9 +48,9 @@ accounts_user_user_permissions (id BIGINT PK, user_id BIGINT FK, permission_id I
 removes `username`. The unique email address serves as the login identifier.
 
 **Email case is ignored but preserved.** The stored address keeps the capitals
-typed before the `@`. Login uses `User.objects.get_by_natural_key()`, which
-compares with the same `LOWER()` expression as the unique index. Compare emails
-the same way elsewhere. `email` also stays `unique=True` because Django's system
+typed before the `@`. Login finds the user with `User.objects.matching()`, which
+compares with the same `LOWER()` expression as the unique index. Use it for
+other email lookups too. `email` also stays `unique=True` because Django's system
 checks require it for the login field.
 
 **Account activation and AI approval answer different questions.** Access to
