@@ -4,7 +4,7 @@ from django.contrib.auth import get_user, get_user_model
 from django.contrib.auth.models import Permission
 from django.core import mail
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 
 from accounts.forms import CustomUserCreationForm
@@ -239,12 +239,19 @@ class SignInTests(AccountTestCase):
                 self.assertRedirects(response, destination)
 
     def test_log_out_button_signs_out_and_opens_home(self):
+        # Enforcing CSRF means logout works only with the token from the page.
+        self.client = Client(enforce_csrf_checks=True)
         self.client.force_login(self.user)
-        self.assertContains(
-            self.client.get(reverse("home")),
-            f'<form action="{reverse("logout")}" method="post">',
+        page = self.client.get(reverse("home")).content.decode()
+        token = re.search(r'name="csrfmiddlewaretoken" value="(\w+)"', page).group(1)
+        self.assertInHTML(
+            f"""<form action="{reverse("logout")}" method="post">
+                <input type="hidden" name="csrfmiddlewaretoken" value="{token}">
+                <button type="submit">Log Out</button>
+            </form>""",
+            page,
         )
-        response = self.client.post(reverse("logout"))
+        response = self.client.post(reverse("logout"), {"csrfmiddlewaretoken": token})
         self.assertRedirects(response, reverse("home"))
         self.assert_signed_out()
 
@@ -278,7 +285,7 @@ class PasswordTests(AccountTestCase):
         self.assertEqual(self.client.get(reverse("password_reset")).status_code, 200)
         response = self.request_reset("person@example.com")
         self.assertRedirects(response, reverse("password_reset_done"))
-        self.assertEqual([m.to for m in mail.outbox], [["person@example.com"]])
+        self.assertEqual([m.recipients() for m in mail.outbox], [["person@example.com"]])
         self.assert_password(self.user, PASSWORD)
 
     def test_reset_does_not_reveal_unknown_or_inactive_accounts(self):
@@ -475,6 +482,11 @@ class UserAdminTests(AccountTestCase):
                 self.assertEqual(self.users_without_dates(), before)
 
     def test_admin_can_set_each_ai_approval_status(self):
+        # None of these are defaults, so resetting any of them would be noticed.
+        User.objects.filter(pk=self.user.pk).update(
+            first_name="Pat", last_name="Jones",
+            is_active=False, is_staff=True, is_superuser=True,
+        )
         # Ends on the default so that every submission changes the stored value.
         for status in ("pending", "approved", "rejected", "unapproved"):
             with self.subTest(status=status):
