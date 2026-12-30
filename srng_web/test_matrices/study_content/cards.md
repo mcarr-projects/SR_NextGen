@@ -108,8 +108,7 @@ unless another class is given.
 | Non-ASCII case variants | Follow the database's `LOWER()` in every path | ✓ | `unicode_matching_is_the_same_in_one_entry_and_across_entries` |
 | Two requests create the same tag at once | Both use one tag | ✓ | `concurrent_creation_returns_the_other_requests_tag` |
 | Blank entries between commas | Ignore them | ✓ | `blank_entries_are_ignored` |
-| Quoted tag containing a comma, first in the list | Save it as one tag | ✓ | `quoted_tag_can_contain_a_comma` |
-| Quoted tag containing a comma, after a comma and space | TBD: should `history, "Paris, France"` keep Paris, France together? It is currently split into two tags. | ? | |
+| Quoted tag containing a comma, first or later in the list | Save it as one tag | ✓ | `quoted_tag_can_contain_a_comma` |
 | Unclosed quote or tag over 100 characters | Report error and save no card or tag | ✓ | `invalid_tag_entry_saves_no_card_or_tag` |
 | Saving tags fails unexpectedly | Save no card | ✓ | `card_is_not_saved_if_tag_assignment_fails` |
 | Mixed-case entries across cards | Offer one tag in the browser | ✓ | `browse_lists_one_tag_after_mixed_case_entries` |
