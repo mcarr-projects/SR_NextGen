@@ -1,8 +1,8 @@
 # Deck management
 
-Expected behaviour includes the owner's PR #22 revisions. [Coverage](../README.md#reading-coverage)
-refers only to the 24 Dec 2026 PR #22 diff (`srng_web/study_content/tests.py`,
-`DeckTests`, Git blob `f46a31d`). Current branch coverage is unverified.
+Who can see and change decks, and what each change does. [MODELS.md](../../../MODELS.md#deck)
+explains the reasons behind the data rules. [Coverage](../README.md#reading-coverage)
+refers to `study_content/tests/test_decks.py`. Test references omit the `test_` prefix.
 
 ## Access
 
@@ -11,68 +11,92 @@ by direct POST. Denied writes must leave the name and membership unchanged.
 
 | Action | Staff | Owner | Other |
 | --- | --- | --- | --- |
-| See published deck in list | Allow ? | Allow ✓ L | Allow ✓ L |
-| Open published deck | Allow ✓ S | Allow ✓ H | Allow ✓ R |
-| Rename published deck | Allow ✓ S | Deny ? | 403 ✓ R |
-| Add to published deck | Allow ✓ S | Deny ? | 403 ✓ R |
-| Remove from published deck | Allow ? | Deny ? | 403 ✓ R |
+| See published deck in list | Allow ✓ L | Allow ✓ L | Allow ✓ L |
+| Open published deck | Allow ✓ M | Allow ✓ O | Allow ✓ R |
+| Rename published deck | Allow ✓ S | 403 ✓ O | 403 ✓ R |
+| Add to published deck | Allow ✓ M | 403 ✓ O | 403 ✓ R |
+| Remove from published deck | Allow ✓ M | 403 ✓ O | 403 ✓ R |
 | See private deck in list | Allow ✓ P | Allow ✓ P | Hidden ✓ P |
 | Open private deck | Allow ✓ P | Allow ✓ P | 404 ✓ P |
-| Rename private deck | Allow ? | Allow ? | 404 ? |
-| Add to private deck | Allow ? | Allow ? | 404 ✓ P |
-| Remove from private deck | Allow ? | Allow ? | 404 ? |
+| Rename private deck | Allow ✓ SP | Allow ✓ OP | 404 ✓ RP |
+| Add to private deck | Allow ✓ SP | Allow ✓ OP | 404 ✓ RP |
+| Remove from private deck | Allow ✓ SP | Allow ✓ OP | 404 ✓ RP |
 
-All references omit `DeckTests.test_`. Shared keys apply throughout.
+Keys refer to `DeckAccessTests`, except **M**.
 
-- **L** `list_shows_everyones_published_decks_sorted_by_name` (list order and visibility only)
-- **S** `staff_can_edit_another_users_deck`
-- **H** `html_like_text_is_escaped` (successful page response)
-- **R** `other_non_staff_user_can_view_but_not_edit`
+- **L** `list_shows_everyones_published_decks_sorted_by_name`
 - **P** `private_deck_is_visible_only_to_owner_and_staff`
-- **D** `deprecated_cards_are_hidden_and_cannot_be_added`
+- **S** `staff_can_rename_a_deck_they_do_not_own`
+- **SP** `staff_can_edit_another_users_private_deck`
+- **O** `non_staff_owner_can_view_but_not_edit_a_published_deck`
+- **OP** `non_staff_owner_can_edit_a_private_deck`
+- **R** `other_non_staff_user_can_view_but_not_edit`
+- **RP** `other_non_staff_user_cannot_edit_a_private_deck`
+- **M** `DeckNameAndMembershipTests.cards_can_be_added_and_removed`
 
 ## Creation, display and rejected requests
+
+References are in `DeckCreationDisplayAndRejectedRequestTests` unless a key
+from the Access table is given.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Anonymous GET or POST to list or detail | Redirect to login with return URL | ✓ | `anonymous_visitor_is_redirected_to_login` |
 | Signed-in home page | Links to Manage Decks | ✓ | `navigation_links_to_manage_decks` |
-| Staff creates a deck | Trim name and assign creator | ? | Adapt `user_can_create_a_deck` |
-| Staff creates without specifying visibility | Publish by default | ? | Adapt `new_decks_are_published` |
-| Non-staff visits Manage Decks | Hide creation form | ? | |
-| Non-staff posts a valid name | Reject creation and save no deck | ? | `user_can_create_a_deck` expects success |
+| Staff creates a deck | Trim name and assign creator | ✓ | `staff_can_create_a_deck` |
+| Staff creates without specifying visibility | Publish by default | ✓ | `new_decks_are_published` |
+| Non-staff visits Manage Decks | List decks and hide creation form | ✓ | `non_staff_user_cannot_create_a_deck` |
+| Non-staff posts a valid name | Return 403 and save no deck | ✓ | `non_staff_user_cannot_create_a_deck` |
 | Published decks from different owners | Sort by name ignoring case | ✓ | L |
-| Deck list | Omit owner email | ? | L expects the email |
-| Deck detail | Omit owner email | ? | |
+| Deck list and detail | Omit owner email | ✓ | `deck_pages_do_not_show_owner_emails` |
 | Other views published deck | Show only member cards | ✓ | R |
 | Other views published deck | Hide edit forms | ✓ | R |
-| Published deck viewed by a non-staff owner | Hide edit forms | ? | |
-| Other attempts all three published edits | Name and membership unchanged | ✓ | R |
-| Non-staff owner attempts published edits | Name and membership unchanged | ? | |
-| Authorised editor posts unknown action with a valid card | Return an error | ? | |
-| Same unknown action | Do not add the card or otherwise change the deck | ? | |
-| Markup in deck name | No raw markup on list or detail | ✓ | H |
+| Non-staff owner views own published deck | Hide edit forms | ✓ | O |
+| Other opens the card browser | Still shows cards from a private deck | ✓ | `DeckAccessTests.private_deck_does_not_hide_its_cards_from_the_card_browser` |
+| Authorised editor posts missing or unknown action with a valid card and name | Return 400 | ✓ | `missing_or_unknown_action_is_rejected` |
+| Same missing or unknown action | Leave name and membership unchanged | ✓ | `missing_or_unknown_action_is_rejected` |
+| Markup in deck name | No raw markup on list or detail | ✓ | `html_like_text_is_escaped` |
+| Markup in card question | No raw markup in the editor's card picker | ✓ | `html_like_text_is_escaped` |
 | Admin opens deck and submits duplicate name for same owner | Show deck, then report case-insensitive duplicate | ✓ | `admin_can_view_a_deck_and_reports_duplicate_names` |
 
 ## Names and membership
 
-For rows marked `?` below, the referenced tests use a non-staff creator or
-a non-staff owner editing a published deck. Repeat them as staff or,
-for edits, as a private deck owner.
+References are in `DeckNameAndMembershipTests` unless a key from the Access
+table is given. All of these edits are made by staff.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Staff creates with whitespace only | Reject and create nothing | ? | `blank_name_is_rejected` |
-| Staff creates a case-insensitive duplicate for the same owner | Reject and create nothing | ? | `duplicate_name_is_rejected_regardless_of_case` |
-| Different owners use the same name | Allow both | ? | `two_users_can_use_the_same_name` |
-| Rename with surrounding spaces | Save the trimmed name | ? | `owner_can_rename_a_deck` |
-| Change only the case of a name | Preserve the new spelling | ? | `deck_name_can_change_only_in_case` |
-| Rename to blank or another name held by this owner | Report error and preserve original name | ? | `renaming_to_a_blank_or_taken_name_is_rejected` |
-| Add multiple active cards by another author | Move selected cards from available to used | ? | `cards_can_be_added_and_removed` |
-| Remove one member | Keep other members and the underlying card | ? | `cards_can_be_added_and_removed` |
-| Add with no selection | Show a selection error | ? | `adding_nothing_shows_an_error` |
-| Add a member again | Report stale selection and keep one membership | ? | `adding_a_card_twice_keeps_one_copy` |
-| Deprecated non-member | Hide from an editor’s picker | ? | D |
-| Direct add of deprecated card | Reject and leave deck unchanged | ? | D |
-| Existing member becomes deprecated | Hide from deck detail | ✓ | D |
-| Existing member becomes deprecated | Exclude from active count | ✓ | D |
+| Create with whitespace only | Reject and create nothing | ✓ | `blank_name_is_rejected` |
+| Create or rename with more than 100 characters | Report error and save nothing | ✓ | `name_longer_than_100_characters_is_rejected` |
+| Create a case-insensitive duplicate for the same owner | Reject and create nothing | ✓ | `duplicate_name_is_rejected_regardless_of_case` |
+| Different owners use the same name | Allow both | ✓ | `two_users_can_use_the_same_name` |
+| Rename with surrounding spaces | Save the trimmed name and keep the owner | ✓ | S |
+| Change only the case of a name | Preserve the new spelling | ✓ | `deck_name_can_change_only_in_case` |
+| Rename to blank or another name held by this owner | Report error and preserve original name | ✓ | `renaming_to_a_blank_or_taken_name_is_rejected` |
+| Add multiple active cards by another author | Move selected cards from available to used | ✓ | M |
+| Remove one member | Keep other members and the underlying card | ✓ | M |
+| Add with no selection | Show a selection error | ✓ | `adding_nothing_shows_an_error` |
+| Add a member again | Report stale selection and keep one membership | ✓ | `adding_a_card_twice_keeps_one_copy` |
+| Remove a card that is not a member | Report stale selection and keep existing members | ✓ | `removing_a_card_that_is_not_in_the_deck_shows_an_error` |
+| Deprecated non-member | Hide from an editor’s picker | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
+| Direct add of deprecated card | Reject and leave deck unchanged | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
+| Existing member becomes deprecated | Hide from deck detail | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
+| Existing member becomes deprecated | Exclude from active count | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
+
+## Data integrity
+
+These cover the deck constraints and relationships in
+[MODELS.md](../../../MODELS.md#study_content). References are in
+`DeckDataIntegrityTests`.
+
+| Scenario | Expected outcome | Coverage | Test reference |
+| --- | --- | --- | --- |
+| Remove a shared card from one deck | Keep it in the other deck | ✓ | `removing_a_card_from_one_deck_leaves_it_in_another` |
+| Deprecate a shared card | Hide it from both decks and keep both memberships | ✓ | `deprecating_and_restoring_a_card_affects_every_deck` |
+| Clear the deprecated flag | Show it in both decks again | ✓ | `deprecating_and_restoring_a_card_affects_every_deck` |
+| Delete a deck | Remove its memberships and keep the cards | ✓ | `deleting_a_deck_keeps_its_cards` |
+| Delete a card | Remove its memberships and keep the decks | ✓ | `deleting_a_card_keeps_its_decks` |
+| Delete a user who owns a deck | Block the deletion | ✓ | `deck_owner_cannot_be_deleted` |
+| Write a case-insensitive duplicate name for one owner, bypassing forms | Database rejects it | ✓ | `database_rejects_invalid_rows` |
+| Write an unrecognised visibility | Database rejects it | ✓ | `database_rejects_invalid_rows` |
+| Write the same membership twice | Database rejects it | ✓ | `database_rejects_invalid_rows` |
