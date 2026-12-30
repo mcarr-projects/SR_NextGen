@@ -31,6 +31,7 @@ class CardCreationForm(forms.ModelForm):
             names = next(csv.reader(
                 [self.cleaned_data['tag_names']],
                 strict=True,
+                skipinitialspace=True,
             ))
         except csv.Error:
             raise forms.ValidationError('Enter valid comma-separated tags.')

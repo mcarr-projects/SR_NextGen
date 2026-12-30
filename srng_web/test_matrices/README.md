@@ -8,6 +8,8 @@ This makes omissions easier to spot.
 
 - **Study content** · [Deck management](study_content/decks.md) — worked example
   covering access, creation, validation and card membership.
+- **Study content** · [Cards and their tags](study_content/cards.md) — creation,
+  browsing, deprecation, admin rules and tagging. Tag tests are in `test_tags.py`.
 
 ## Where to put a matrix
 

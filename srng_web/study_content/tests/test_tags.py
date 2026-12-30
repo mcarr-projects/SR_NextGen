@@ -32,10 +32,10 @@ class TagNormalizationTests(TestCase):
         self.assertEqual(normalize_tag_name("c++"), "C++")
 
     def test_new_tags_are_saved_normalized(self):
-        self.post_card("world  geography, japan")
+        self.post_card("world  geography, japan, postgreSQL, c++")
         self.assertEqual(
             sorted(Tag.objects.values_list("name", flat=True)),
-            ["Japan", "World Geography"],
+            ["C++", "Japan", "PostgreSQL", "World Geography"],
         )
 
     def test_existing_tag_is_reused_regardless_of_case(self):
@@ -48,12 +48,15 @@ class TagNormalizationTests(TestCase):
         self.post_card("Python, python, PYTHON")
         card = Card.objects.get()
         self.assertEqual([t.name for t in card.tags.all()], ["Python"])
+        self.assertEqual(Tag.objects.count(), 1)
 
     def test_database_rejects_case_only_duplicates(self):
         # "PYTHON" stays distinct from "Python" after normalization, so only
         # the case-insensitive constraint (not unique=True) can reject it.
         Tag.objects.create(name="Python")
-        with self.assertRaises(IntegrityError), transaction.atomic():
+        with self.assertRaisesMessage(
+            IntegrityError, "study_content_tag_name_case_insensitive_unique",
+        ), transaction.atomic():
             Tag.objects.create(name="PYTHON")
 
     def test_existing_tag_is_reused_despite_different_spacing(self):
@@ -62,9 +65,10 @@ class TagNormalizationTests(TestCase):
         self.assertEqual(Tag.objects.count(), 1)
         self.assertEqual(list(Card.objects.get().tags.all()), [existing])
 
-    def test_concurrent_creation_returns_the_other_requests_tag(self):
-        # Simulate losing the race: the first lookup misses, then another
-        # request's "Python" exists by the time this one inserts.
+    def test_simulated_lost_race_returns_the_existing_tag(self):
+        # Covers only the recovery path. Nothing here runs concurrently: the
+        # first lookup is patched to miss a tag that already exists, so the
+        # insert fails as it would after losing a race to another request.
         winner = Tag.objects.create(name="Python")
         real_first = TagQuerySet.first
         calls = []
@@ -96,8 +100,11 @@ class TagNormalizationTests(TestCase):
         Tag.objects.create(name="Machine Learning")
         TagForm = modelform_factory(Tag, fields=["name"])
         for name in ("machine   learning", "MACHINE LEARNING"):
-            form = TagForm(data={"name": name})
-            self.assertFalse(form.is_valid(), name)
+            with self.subTest(name=name):
+                self.assertEqual(
+                    TagForm(data={"name": name}).non_field_errors(),
+                    ["A tag with this name already exists."],
+                )
         self.assertEqual(Tag.objects.count(), 1)
 
     def test_card_is_not_saved_if_tag_assignment_fails(self):
@@ -106,6 +113,35 @@ class TagNormalizationTests(TestCase):
         ), self.assertRaises(RuntimeError):
             self.post_card("history")
         self.assertFalse(Card.objects.exists())
+
+    def test_blank_entries_are_ignored(self):
+        self.post_card(" , history,, ")
+        self.assertEqual([t.name for t in Card.objects.get().tags.all()], ["History"])
+
+    def test_quoted_tag_can_contain_a_comma(self):
+        for tag_names in (
+            '"Paris, France", history',
+            'history,"Paris, France"',
+            'history, "Paris, France"',
+        ):
+            with self.subTest(tag_names=tag_names):
+                Card.objects.all().delete()
+                Tag.objects.all().delete()
+                self.assertRedirects(self.post_card(tag_names), self.url)
+                self.assertEqual(
+                    sorted(t.name for t in Card.objects.get().tags.all()),
+                    ["History", "Paris, France"],
+                )
+
+    def test_invalid_tag_entry_saves_no_card_or_tag(self):
+        for tag_names, error in (
+            ('history, "unclosed', "Enter valid comma-separated tags."),
+            (f"history, {'x' * 101}", "Each tag must be at most 100 characters."),
+        ):
+            with self.subTest(error=error):
+                self.assertContains(self.post_card(tag_names), error)
+                self.assertFalse(Card.objects.exists())
+                self.assertFalse(Tag.objects.exists())
 
     def test_browse_lists_one_tag_after_mixed_case_entries(self):
         self.post_card("history")
