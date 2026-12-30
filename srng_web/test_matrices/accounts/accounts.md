@@ -34,8 +34,8 @@ References are in `SignInTests`.
 | Account deactivated while signed in | Next request to a protected page redirects to login | ✓ | `deactivating_a_user_ends_their_access` |
 | Return URL within the site | Open that page | ✓ | `return_url_is_followed_only_within_the_site` |
 | Return URL on another site | Open the home page instead | ✓ | `return_url_is_followed_only_within_the_site` |
-| Signed-in home page | Show a Log Out button | ✓ | `log_out_button_signs_out_and_opens_home` |
-| Submit logout | Sign out and open the home page | ✓ | `log_out_button_signs_out_and_opens_home` |
+| Signed-in home page | Show a form with a Log Out button | ✓ | `log_out_button_signs_out_and_opens_home` |
+| Submit logout | Sign out using the form's CSRF token and open the home page | ✓ | `log_out_button_signs_out_and_opens_home` |
 | Open the logout URL directly (GET) | Return 405 and stay signed in | ✓ | `opening_the_logout_url_does_not_sign_out` |
 
 ## Passwords
