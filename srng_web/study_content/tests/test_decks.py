@@ -14,7 +14,9 @@ class DeckTestCase(TestCase):
         User = get_user_model()
         self.staff = User.objects.create(email="staff@example.com", is_staff=True)
         self.owner = User.objects.create(email="owner@example.com")
+        # Neither the deck's owner nor the author of any card.
         self.other = User.objects.create(email="other@example.com")
+        self.author = User.objects.create(email="author@example.com")
         self.deck = Deck.objects.create(owner=self.owner, name="Geography")
         self.card = self.make_card("First question")
         self.manage_url = reverse("study_content:manage_decks")
@@ -23,7 +25,7 @@ class DeckTestCase(TestCase):
 
     def make_card(self, question, **kwargs):
         return Card.objects.create(
-            author=self.other, question=question, answer="A",
+            author=self.author, question=question, answer="A",
             grading_type="binary", **kwargs,
         )
 
@@ -49,15 +51,16 @@ class DeckAccessTests(DeckTestCase):
         """The signed-in user's direct requests are all refused."""
         used, unused = self.card, self.make_card("Second question")
         self.deck.cards.set([used])
-        for response in (
-            self.post_cards("add", unused),
-            self.post_cards("remove", used),
-            self.rename("Mine now"),
+        for name, edit in (
+            ("add", lambda: self.post_cards("add", unused)),
+            ("remove", lambda: self.post_cards("remove", used)),
+            ("rename", lambda: self.rename("Mine now")),
         ):
-            self.assertEqual(response.status_code, status_code)
-        self.deck.refresh_from_db()
-        self.assertEqual(self.deck.name, "Geography")
-        self.assertEqual(list(self.deck.cards.all()), [used])
+            with self.subTest(edit=name):
+                self.assertEqual(edit().status_code, status_code)
+                self.deck.refresh_from_db()
+                self.assertEqual(self.deck.name, "Geography")
+                self.assertEqual(list(self.deck.cards.all()), [used])
 
     def test_list_shows_everyones_published_decks_sorted_by_name(self):
         algebra = Deck.objects.create(owner=self.owner, name="algebra")
@@ -181,26 +184,43 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
         self.assertEqual(Deck.objects.get(), self.deck)
 
     def test_deck_pages_do_not_show_owner_emails(self):
-        for url in (self.manage_url, self.deck_url):
-            self.assertNotContains(self.client.get(url), self.owner.email)
+        for user in (self.staff, self.owner, self.other):
+            self.client.force_login(user)
+            for url in (self.manage_url, self.deck_url):
+                with self.subTest(user=user.email, url=url):
+                    response = self.client.get(url)
+                    self.assertContains(response, "Geography")
+                    self.assertNotContains(response, self.owner.email)
 
     def test_missing_or_unknown_action_is_rejected(self):
-        data = {"cards": [self.card.pk], "name": "Changed"}
+        unused = self.make_card("Second question")
+        self.deck.cards.add(self.card)
+        data = {"cards": [self.card.pk, unused.pk], "name": "Changed"}
         for extra in ({}, {"action": ""}, {"action": "ADD"}, {"action": "delete"}):
             with self.subTest(extra=extra):
                 response = self.client.post(self.deck_url, {**data, **extra})
                 self.assertEqual(response.status_code, 400)
-        self.deck.refresh_from_db()
-        self.assertEqual(self.deck.name, "Geography")
-        self.assertFalse(self.deck.cards.exists())
+                self.deck.refresh_from_db()
+                self.assertEqual(self.deck.name, "Geography")
+                self.assertEqual(list(self.deck.cards.all()), [self.card])
 
     def test_html_like_text_is_escaped(self):
         Deck.objects.filter(pk=self.deck.pk).update(name="<b>Deck</b>")
-        self.make_card("<img src=x>")
-        self.assertNotContains(self.client.get(self.manage_url), "<b>Deck</b>")
-        response = self.client.get(self.deck_url)
-        self.assertNotContains(response, "<b>Deck</b>")
-        self.assertNotContains(response, "<img src=x>")
+        self.make_card("<img src=available>")
+        self.deck.cards.add(self.make_card("<img src=used>"))
+        used, available = "&lt;img src=used&gt;", "&lt;img src=available&gt;"
+        for user, url, escaped in (
+            (self.staff, self.manage_url, []),
+            (self.staff, self.deck_url, [used, available]),
+            (self.other, self.deck_url, [used]),
+        ):
+            with self.subTest(user=user.email, url=url):
+                self.client.force_login(user)
+                response = self.client.get(url)
+                for text in ("&lt;b&gt;Deck&lt;/b&gt;", *escaped):
+                    self.assertContains(response, text)
+                self.assertNotContains(response, "<b>Deck</b>")
+                self.assertNotContains(response, "<img")
 
     def test_admin_can_view_a_deck_and_reports_duplicate_names(self):
         admin = get_user_model().objects.create_superuser(email="admin@example.com")
@@ -236,7 +256,10 @@ class DeckNameAndMembershipTests(DeckTestCase):
 
     def test_two_users_can_use_the_same_name(self):
         self.client.post(self.manage_url, {"name": "Geography"})
-        self.assertTrue(self.staff.decks.filter(name="Geography").exists())
+        self.assertCountEqual(
+            Deck.objects.values_list("owner", "name"),
+            [(self.owner.pk, "Geography"), (self.staff.pk, "Geography")],
+        )
 
     def test_deck_name_can_change_only_in_case(self):
         self.rename("GEOGRAPHY")
@@ -245,12 +268,14 @@ class DeckNameAndMembershipTests(DeckTestCase):
 
     def test_renaming_to_a_blank_or_taken_name_is_rejected(self):
         Deck.objects.create(owner=self.owner, name="History")
-        self.assertContains(self.rename(" "), "This field is required.")
-        self.assertContains(
-            self.rename("history"), "owner already has a deck with this name.",
-        )
-        self.deck.refresh_from_db()
-        self.assertEqual(self.deck.name, "Geography")
+        for name, error in (
+            (" ", "This field is required."),
+            ("history", "owner already has a deck with this name."),
+        ):
+            with self.subTest(name=name):
+                self.assertContains(self.rename(name), error)
+                self.deck.refresh_from_db()
+                self.assertEqual(self.deck.name, "Geography")
 
     def test_cards_can_be_added_and_removed(self):
         second = self.make_card("Second question")
@@ -286,10 +311,10 @@ class DeckNameAndMembershipTests(DeckTestCase):
     def test_deprecated_cards_are_hidden_and_cannot_be_added(self):
         retired = self.make_card("Retired question", is_deprecated=True)
         self.assertNotContains(self.client.get(self.deck_url), "Retired question")
-        self.assertContains(self.post_cards("add", retired), "no longer available")
-        self.assertFalse(self.deck.cards.exists())
-
         self.deck.cards.add(self.card)
+        self.assertContains(self.post_cards("add", retired), "no longer available")
+        self.assertEqual(list(self.deck.cards.all()), [self.card])
+
         self.assertContains(self.client.get(self.manage_url), "(1 card)")
         self.card.is_deprecated = True
         self.card.save()

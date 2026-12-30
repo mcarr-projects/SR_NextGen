@@ -193,10 +193,31 @@ class CardBrowserTests(TestCase):
             list(self.browse("History", "Japan").context["cards"]), [self.first],
         )
 
+    def test_tag_filter_ignores_case_and_spacing(self):
+        tag = Tag.objects.create(name="World History")
+        self.first.tags.add(tag)
+        for name in (
+            "World History", "world history", "WORLD HISTORY", " world   history ",
+        ):
+            with self.subTest(name=name):
+                response = self.browse(name)
+                self.assertEqual(list(response.context["cards"]), [self.first])
+                self.assertEqual(response.context["selected_tags"], ["World History"])
+
+    def test_tag_requested_in_two_cases_is_selected_once(self):
+        self.first.tags.add(Tag.objects.create(name="History"))
+        response = self.browse("history", "HISTORY")
+        self.assertEqual(list(response.context["cards"]), [self.first])
+        self.assertEqual(response.context["selected_tags"], ["History"])
+
     def test_unknown_tag_matches_no_cards(self):
-        response = self.browse("Nonexistent")
-        self.assertEqual(list(response.context["cards"]), [])
-        self.assertContains(response, "No matching cards.")
+        self.first.tags.add(Tag.objects.create(name="History"))
+        for tags in (["Nonexistent"], ["History", "Nonexistent"]):
+            with self.subTest(tags=tags):
+                response = self.browse(*tags)
+                self.assertEqual(list(response.context["cards"]), [])
+                self.assertContains(response, "No matching cards.")
+                self.assertEqual(response.context["selected_tags"], tags)
 
     def test_tag_choices_are_sorted_by_name(self):
         for name in ("Japan", "Art", "History"):
@@ -252,21 +273,35 @@ class CardDeprecationTests(TestCase):
         self.assert_deprecated(True)
         self.assertEqual(self.card.question, "Old question")
 
-    def test_get_for_a_deprecated_card_offers_no_button(self):
+    def deprecate_with_tag_and_deck(self):
+        """Deprecate the card and return its state, including its links."""
+        self.card.tags.add(Tag.objects.create(name="History"))
+        Deck.objects.create(owner=self.author, name="Deck").cards.add(self.card)
         self.client.post(self.url)
-        before = Card.objects.values().get()
+        state = self.card_state()
+        self.assertTrue(state[0]["is_deprecated"])
+        self.assertEqual((len(state[1]), len(state[2])), (1, 1))
+        return state
+
+    def card_state(self):
+        return (
+            Card.objects.values().get(),
+            list(self.card.tags.values_list("name", flat=True)),
+            list(self.card.decks.values_list("name", flat=True)),
+        )
+
+    def test_get_for_a_deprecated_card_offers_no_button(self):
+        before = self.deprecate_with_tag_and_deck()
         response = self.client.get(self.url)
         self.assertContains(response, "This card is already deprecated.")
         self.assertNotContains(response, "<form")
         self.assertNotContains(response, "<button")
-        self.assertEqual(Card.objects.values().get(), before)
+        self.assertEqual(self.card_state(), before)
 
     def test_post_for_a_deprecated_card_changes_nothing(self):
-        self.client.post(self.url)
-        before = Card.objects.values().get()
-        self.assertTrue(before["is_deprecated"])
+        before = self.deprecate_with_tag_and_deck()
         self.assertRedirects(self.client.post(self.url), self.browse_url)
-        self.assertEqual(Card.objects.values().get(), before)
+        self.assertEqual(self.card_state(), before)
 
     def test_staff_can_deprecate_another_users_card(self):
         staff = get_user_model().objects.create(email="staff@example.com", is_staff=True)
@@ -405,6 +440,29 @@ class CardAdminTests(TestCase):
         self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
         card.refresh_from_db()
         self.assertEqual(card.length, "long")
+
+    def test_changing_the_author_moves_the_right_to_deprecate(self):
+        User = get_user_model()
+        old = User.objects.create(email="old@example.com")
+        new = User.objects.create(email="new@example.com")
+        card = Card.objects.create(
+            author=old, question="Q", answer="A", grading_type="binary",
+        )
+        response = self.client.post(
+            reverse("admin:study_content_card_change", args=[card.pk]),
+            {**self.data, "author": new.pk},
+        )
+        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
+        card.refresh_from_db()
+        self.assertEqual(card.author, new)
+
+        url = reverse("study_content:deprecate_card", args=[card.pk])
+        for user, status_code, deprecated in ((old, 403, False), (new, 302, True)):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                self.assertEqual(self.client.post(url).status_code, status_code)
+                card.refresh_from_db()
+                self.assertEqual(card.is_deprecated, deprecated)
 
     def test_new_card_can_still_be_added(self):
         author = get_user_model().objects.create(email="author@example.com")

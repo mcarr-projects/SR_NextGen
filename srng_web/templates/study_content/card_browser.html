@@ -206,9 +206,15 @@
 <script>
     const tagForm = document.getElementById('tag-form');
     const tagInput = document.getElementById('tag-input');
-    const availableTags = new Set(
+    // Ignore case and extra spaces, as the server does.
+    const tagKey = name => name.trim().replace(/\s+/g, ' ').toLowerCase();
+    const availableTags = new Map(
         Array.from(document.querySelectorAll('#tag-options option'),
-            option => option.value)
+            option => [tagKey(option.value), option.value])
+    );
+    const selectedTags = Array.from(
+        tagForm.querySelectorAll('input[type="hidden"][name="tag"]'),
+        input => input.value
     );
 
     tagInput.addEventListener('input', () => {
@@ -216,24 +222,25 @@
     });
 
     tagForm.addEventListener('submit', event => {
-        const selectedTags = new FormData(tagForm).getAll('tag');
-        const name = tagInput.value;
+        const name = availableTags.get(tagKey(tagInput.value));
 
-        if (!availableTags.has(name)) {
+        if (name === undefined) {
             event.preventDefault();
             tagInput.setCustomValidity('Select an existing tag.');
             tagInput.reportValidity();
-        } else if (selectedTags.slice(0, -1).includes(name)) {
+        } else if (selectedTags.includes(name)) {
             event.preventDefault();
             tagInput.setCustomValidity('That tag is already selected.');
             tagInput.reportValidity();
+        } else {
+            tagInput.value = name;
         }
     });
 
     document.querySelectorAll('[data-remove-tag]').forEach(button => {
         button.addEventListener('click', () => {
             const url = new URL(window.location.href);
-            const remaining = url.searchParams.getAll('tag').filter(
+            const remaining = selectedTags.filter(
                 name => name !== button.dataset.removeTag
             );
 
