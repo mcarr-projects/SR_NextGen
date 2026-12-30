@@ -1,8 +1,10 @@
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
 
-from study_content.models import Card, Deck
+from study_content.models import Card, Deck, DeckCard
 
 
 class DeckTestCase(TestCase):
@@ -60,10 +62,13 @@ class DeckAccessTests(DeckTestCase):
     def test_list_shows_everyones_published_decks_sorted_by_name(self):
         algebra = Deck.objects.create(owner=self.owner, name="algebra")
         biology = Deck.objects.create(owner=self.other, name="Biology")
-        response = self.client.get(self.manage_url)
-        self.assertEqual(
-            list(response.context["decks"]), [algebra, biology, self.deck],
-        )
+        for user in (self.staff, self.owner, self.other):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                response = self.client.get(self.manage_url)
+                self.assertEqual(
+                    list(response.context["decks"]), [algebra, biology, self.deck],
+                )
 
     def test_private_deck_is_visible_only_to_owner_and_staff(self):
         self.make_private()
@@ -93,6 +98,11 @@ class DeckAccessTests(DeckTestCase):
         self.make_private()
         self.post_cards("add", self.card)
         self.assertEqual(list(self.deck.cards.all()), [self.card])
+        self.post_cards("remove", self.card)
+        self.assertFalse(self.deck.cards.exists())
+        self.rename("World Geography")
+        self.deck.refresh_from_db()
+        self.assertEqual(self.deck.name, "World Geography")
 
     def test_non_staff_owner_can_view_but_not_edit_a_published_deck(self):
         self.client.force_login(self.owner)
@@ -113,9 +123,11 @@ class DeckAccessTests(DeckTestCase):
 
     def test_other_non_staff_user_can_view_but_not_edit(self):
         self.deck.cards.add(self.card)
+        self.make_card("Unused question")
         self.client.force_login(self.other)
         response = self.client.get(self.deck_url)
         self.assertContains(response, "First question")
+        self.assertNotContains(response, "Unused question")
         self.assertNotContains(response, "<form")
         self.assert_deck_unchanged_by_edits(403)
 
@@ -123,6 +135,14 @@ class DeckAccessTests(DeckTestCase):
         self.make_private()
         self.client.force_login(self.other)
         self.assert_deck_unchanged_by_edits(404)
+
+    def test_private_deck_does_not_hide_its_cards_from_the_card_browser(self):
+        self.make_private()
+        card = self.make_card("Private deck question")
+        self.deck.cards.add(card)
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("study_content:card_browse"))
+        self.assertContains(response, "Private deck question")
 
 
 class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
@@ -200,6 +220,14 @@ class DeckNameAndMembershipTests(DeckTestCase):
         self.assertContains(response, "This field is required.")
         self.assertEqual(Deck.objects.count(), 1)
 
+    def test_name_longer_than_100_characters_is_rejected(self):
+        response = self.client.post(self.manage_url, {"name": "x" * 101})
+        self.assertContains(response, "at most 100 characters")
+        self.assertEqual(Deck.objects.count(), 1)
+        self.assertContains(self.rename("x" * 101), "at most 100 characters")
+        self.deck.refresh_from_db()
+        self.assertEqual(self.deck.name, "Geography")
+
     def test_duplicate_name_is_rejected_regardless_of_case(self):
         Deck.objects.filter(pk=self.deck.pk).update(owner=self.staff)
         response = self.client.post(self.manage_url, {"name": "geography"})
@@ -249,6 +277,12 @@ class DeckNameAndMembershipTests(DeckTestCase):
         self.assertContains(response, "no longer available")
         self.assertEqual(self.deck.cards.count(), 1)
 
+    def test_removing_a_card_that_is_not_in_the_deck_shows_an_error(self):
+        self.deck.cards.add(self.card)
+        response = self.post_cards("remove", self.make_card("Second question"))
+        self.assertContains(response, "no longer available")
+        self.assertEqual(list(self.deck.cards.all()), [self.card])
+
     def test_deprecated_cards_are_hidden_and_cannot_be_added(self):
         retired = self.make_card("Retired question", is_deprecated=True)
         self.assertNotContains(self.client.get(self.deck_url), "Retired question")
@@ -261,3 +295,60 @@ class DeckNameAndMembershipTests(DeckTestCase):
         self.card.save()
         self.assertNotContains(self.client.get(self.deck_url), "First question")
         self.assertContains(self.client.get(self.manage_url), "(0 cards)")
+
+
+class DeckDataIntegrityTests(DeckTestCase):
+    """The deck rules documented in MODELS.md, independent of the pages."""
+
+    def setUp(self):
+        super().setUp()
+        self.second_deck = Deck.objects.create(owner=self.other, name="History")
+        self.deck.cards.add(self.card)
+        self.second_deck.cards.add(self.card)
+
+    def used_cards(self, deck):
+        url = reverse("study_content:deck_detail", args=[deck.pk])
+        return list(self.client.get(url).context["used_cards"])
+
+    def test_removing_a_card_from_one_deck_leaves_it_in_another(self):
+        self.post_cards("remove", self.card)
+        self.assertEqual(self.used_cards(self.deck), [])
+        self.assertEqual(self.used_cards(self.second_deck), [self.card])
+
+    def test_deprecating_and_restoring_a_card_affects_every_deck(self):
+        for is_deprecated, expected in ((True, []), (False, [self.card])):
+            with self.subTest(is_deprecated=is_deprecated):
+                self.card.is_deprecated = is_deprecated
+                self.card.save()
+                for deck in (self.deck, self.second_deck):
+                    self.assertEqual(self.used_cards(deck), expected)
+                self.assertEqual(DeckCard.objects.count(), 2)
+
+    def test_deleting_a_deck_keeps_its_cards(self):
+        self.deck.delete()
+        self.assertEqual(DeckCard.objects.get().deck, self.second_deck)
+        self.assertTrue(Card.objects.filter(pk=self.card.pk).exists())
+
+    def test_deleting_a_card_keeps_its_decks(self):
+        self.card.delete()
+        self.assertFalse(DeckCard.objects.exists())
+        self.assertEqual(Deck.objects.count(), 2)
+
+    def test_deck_owner_cannot_be_deleted(self):
+        with self.assertRaises(ProtectedError):
+            self.owner.delete()
+        self.assertTrue(Deck.objects.filter(pk=self.deck.pk).exists())
+
+    def test_database_rejects_invalid_rows(self):
+        for constraint, create in (
+            ("study_content_deck_owner_name_unique", lambda: Deck.objects.create(
+                owner=self.owner, name="GEOGRAPHY")),
+            ("study_content_deck_valid_visibility", lambda: Deck.objects.create(
+                owner=self.owner, name="Biology", visibility="secret")),
+            ("study_content_deckcard_unique", lambda: DeckCard.objects.create(
+                deck=self.deck, card=self.card)),
+        ):
+            with self.subTest(constraint=constraint):
+                with self.assertRaisesMessage(IntegrityError, constraint):
+                    with transaction.atomic():
+                        create()
