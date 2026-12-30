@@ -93,7 +93,7 @@ References are in `CardAdminTests`.
 | Change question, answer, grading type or criteria on an existing card | Offer no field and ignore submitted values | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change LLM guidance, tags or deprecated flag | Save | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
-| Change the author of an existing card | TBD: should admins be able to reassign a card? It is currently allowed, and moves the right to deprecate to the new author. | ? | |
+| Change the author of an existing card | Save, and move the right to deprecate from the old author to the new one | ✓ | `changing_the_author_moves_the_right_to_deprecate` |
 | Restore a deprecated card | Clear the flag | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Delete one card or a selection | Delete only those cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
 | Delete as non-staff | Redirect to admin login and keep the card | ✓ | `deleting_a_card_requires_admin_permission` |

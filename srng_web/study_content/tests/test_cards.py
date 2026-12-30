@@ -441,6 +441,29 @@ class CardAdminTests(TestCase):
         card.refresh_from_db()
         self.assertEqual(card.length, "long")
 
+    def test_changing_the_author_moves_the_right_to_deprecate(self):
+        User = get_user_model()
+        old = User.objects.create(email="old@example.com")
+        new = User.objects.create(email="new@example.com")
+        card = Card.objects.create(
+            author=old, question="Q", answer="A", grading_type="binary",
+        )
+        response = self.client.post(
+            reverse("admin:study_content_card_change", args=[card.pk]),
+            {**self.data, "author": new.pk},
+        )
+        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
+        card.refresh_from_db()
+        self.assertEqual(card.author, new)
+
+        url = reverse("study_content:deprecate_card", args=[card.pk])
+        for user, status_code, deprecated in ((old, 403, False), (new, 302, True)):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                self.assertEqual(self.client.post(url).status_code, status_code)
+                card.refresh_from_db()
+                self.assertEqual(card.is_deprecated, deprecated)
+
     def test_new_card_can_still_be_added(self):
         author = get_user_model().objects.create(email="author@example.com")
         tag = Tag.objects.create(name="History")
