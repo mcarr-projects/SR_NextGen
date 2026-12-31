@@ -25,9 +25,10 @@ class CardAdmin(admin.ModelAdmin):
     # These can only be set when a card is created. Editing the content would
     # contaminate completed and scheduled reviews, and the author is a permanent
     # record of who wrote the card. Changing visibility would expose a private
-    # card or break the copies of a published one.
+    # card or break the copies of a published one. A new owner would leave the
+    # card in the previous owner's decks.
     locked_fields = (
-        'author', 'visibility', 'question', 'answer', 'grading_type',
+        'author', 'owner', 'visibility', 'question', 'answer', 'grading_type',
         'grading_criteria',
     )
 
@@ -35,11 +36,7 @@ class CardAdmin(admin.ModelAdmin):
         readonly_fields = super().get_readonly_fields(request, obj)
         if obj is None:
             return readonly_fields
-        readonly_fields = (*readonly_fields, *self.locked_fields)
-        # A new owner would leave the card in the previous owner's decks.
-        if obj.visibility == Card.Visibility.PRIVATE:
-            readonly_fields += ('owner',)
-        return readonly_fields
+        return (*readonly_fields, *self.locked_fields)
 
 
 class DeckCardInline(admin.TabularInline):

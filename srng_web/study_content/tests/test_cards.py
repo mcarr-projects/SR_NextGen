@@ -53,7 +53,10 @@ class CardCreationTests(TestCase):
         self.assertEqual(response.context["form"]["visibility"].value(), "private")
         self.assertContains(response, 'name="visibility"')
         self.client.post(self.url, {**self.data, "visibility": "published"})
-        self.assertEqual(Card.objects.get().visibility, "published")
+        card = Card.objects.get()
+        self.assertEqual(
+            (card.visibility, card.author, card.owner), ("published", self.staff, None),
+        )
 
     def test_staff_must_choose_a_valid_visibility(self):
         self.client.force_login(self.staff)
@@ -155,15 +158,14 @@ class CardBrowserTests(TestCase):
         self.other = User.objects.create(email="other@example.com")
         self.staff = User.objects.create(email="staff@example.com", is_staff=True)
         self.first = self.make_card("First question")
-        self.second = self.make_card("Second question", author=self.other, owner=self.other)
+        self.second = self.make_card("Second question", author=self.other)
         self.url = reverse("study_content:card_browse")
         self.client.force_login(self.author)
 
     def make_card(self, question, **kwargs):
         return Card.objects.create(**{
-            "author": self.author, "owner": self.author, "question": question,
-            "answer": "A", "grading_type": "binary", "visibility": "published",
-            **kwargs,
+            "author": self.author, "question": question, "answer": "A",
+            "grading_type": "binary", "visibility": "published", **kwargs,
         })
 
     def browse(self, *tags):
@@ -208,10 +210,10 @@ class CardBrowserTests(TestCase):
                     "Secret question" in response.content.decode(), user == self.other,
                 )
 
-    def test_deprecated_published_cards_are_shown_only_to_owner_and_staff(self):
-        withdrawn = self.make_card("Withdrawn", owner=self.other, is_deprecated=True)
+    def test_deprecated_published_cards_are_shown_only_to_staff(self):
+        withdrawn = self.make_card("Withdrawn", is_deprecated=True)
         for user, visible in (
-            (self.other, True), (self.staff, True), (self.author, False),
+            (self.staff, True), (self.author, False), (self.other, False),
         ):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
@@ -337,7 +339,7 @@ class CardDeprecationTests(TestCase):
 
     def publish(self):
         """Make the card published, as cards can't change visibility in the app."""
-        Card.objects.filter(pk=self.card.pk).update(visibility="published")
+        Card.objects.filter(pk=self.card.pk).update(visibility="published", owner=None)
 
     def assert_deprecated(self, expected):
         self.card.refresh_from_db()
@@ -346,11 +348,14 @@ class CardDeprecationTests(TestCase):
     def test_anonymous_visitor_is_redirected_to_login(self):
         self.client.logout()
         login_url = f"{reverse('login')}?next={self.url}"
-        for visibility, is_deprecated in (
-            ("private", False), ("published", False), ("published", True),
+        for visibility, owner, is_deprecated in (
+            ("private", self.owner, False), ("published", None, False),
+            ("published", None, True),
         ):
             with self.subTest(visibility=visibility, is_deprecated=is_deprecated):
-                Card.objects.update(visibility=visibility, is_deprecated=is_deprecated)
+                Card.objects.update(
+                    visibility=visibility, owner=owner, is_deprecated=is_deprecated,
+                )
                 self.assertRedirects(self.client.get(self.url), login_url)
                 self.assertRedirects(self.client.post(self.url), login_url)
                 self.assert_deprecated(is_deprecated)
@@ -412,7 +417,7 @@ class CardDeprecationTests(TestCase):
 
     def test_non_staff_users_cannot_deprecate_a_published_card(self):
         self.publish()
-        for user in (self.owner, self.other, self.author):
+        for user in (self.other, self.author):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
                 self.assertEqual(self.client.get(self.url).status_code, 403)
@@ -428,9 +433,9 @@ class CardDeprecationTests(TestCase):
                 self.assert_deprecated(False)
 
     def test_deprecated_published_card_is_not_found_by_other_users(self):
-        Card.objects.update(visibility="published", is_deprecated=True)
+        Card.objects.update(visibility="published", owner=None, is_deprecated=True)
         for user, status_code in (
-            (self.staff, 200), (self.owner, 403), (self.other, 404), (self.author, 404),
+            (self.staff, 200), (self.other, 404), (self.author, 404),
         ):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
@@ -464,7 +469,7 @@ class CardDeprecationTests(TestCase):
     def test_link_is_shown_only_to_users_who_can_deprecate_the_card(self):
         self.assertContains(self.client.get(self.browse_url), self.url)
         self.publish()
-        for user in (self.owner, self.other, self.author):
+        for user in (self.other, self.author):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
                 response = self.client.get(self.browse_url)
@@ -472,9 +477,13 @@ class CardDeprecationTests(TestCase):
                 self.assertNotContains(response, self.url)
 
     def test_link_is_hidden_on_deprecated_cards(self):
-        for user, visibility in ((self.owner, "private"), (self.staff, "published")):
+        for user, visibility, owner in (
+            (self.owner, "private", self.owner), (self.staff, "published", None),
+        ):
             with self.subTest(user=user.email):
-                Card.objects.update(visibility=visibility, is_deprecated=True)
+                Card.objects.update(
+                    visibility=visibility, owner=owner, is_deprecated=True,
+                )
                 self.client.force_login(user)
                 response = self.client.get(self.browse_url, {"show_deprecated": "1"})
                 self.assertContains(response, "Old question")
@@ -601,7 +610,7 @@ class CardAdminTests(TestCase):
     def test_visibility_and_origin_are_shown_but_cannot_be_changed(self):
         source, card = (
             Card.objects.create(
-                author=self.admin, owner=self.admin, question=question, answer="A",
+                author=self.admin, question=question, answer="A",
                 grading_type="binary", visibility="published",
             ) for question in ("Source", "Card")
         )
@@ -621,43 +630,24 @@ class CardAdminTests(TestCase):
             Card.objects.values_list(*names).get(pk=card.pk), ("published", None, None),
         )
 
-    def test_changing_the_owner_moves_access_to_a_deprecated_card(self):
-        User = get_user_model()
-        old = User.objects.create(email="old@example.com")
-        new = User.objects.create(email="new@example.com")
-        card = Card.objects.create(
-            author=old, owner=old, question="Q", answer="A", grading_type="binary",
-            visibility="published", is_deprecated=True,
-        )
-        response = self.client.post(
-            reverse("admin:study_content_card_change", args=[card.pk]),
-            {**self.data, "owner": new.pk, "is_deprecated": "on"},
-        )
-        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
-        card.refresh_from_db()
-        self.assertEqual((card.author, card.owner), (old, new))
-
-        url = reverse("study_content:card_browse")
-        for user, expected in ((old, []), (new, [card])):
-            with self.subTest(user=user.email):
-                self.client.force_login(user)
-                response = self.client.get(url, {"show_deprecated": "1"})
-                self.assertEqual(list(response.context["cards"]), expected)
-
-    def test_owner_of_a_private_card_cannot_be_changed(self):
+    def test_owner_of_an_existing_card_cannot_be_changed(self):
         owner = get_user_model().objects.create(email="owner@example.com")
-        card = Card.objects.create(
-            author=owner, owner=owner, question="Q", answer="A", grading_type="binary",
-            visibility="private",
-        )
-        url = reverse("admin:study_content_card_change", args=[card.pk])
-        form = self.client.get(url).context["adminform"]
-        self.assertIn("owner", form.readonly_fields)
-        self.assertNotIn("owner", form.form.fields)
-        response = self.client.post(url, {**self.data, "owner": self.admin.pk})
-        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
-        card.refresh_from_db()
-        self.assertEqual(card.owner, owner)
+        for visibility, saved in (("private", owner), ("published", None)):
+            with self.subTest(visibility=visibility):
+                card = Card.objects.create(
+                    author=owner, owner=saved, question="Q", answer="A",
+                    grading_type="binary", visibility=visibility,
+                )
+                url = reverse("admin:study_content_card_change", args=[card.pk])
+                form = self.client.get(url).context["adminform"]
+                self.assertIn("owner", form.readonly_fields)
+                self.assertNotIn("owner", form.form.fields)
+                response = self.client.post(url, {**self.data, "owner": self.admin.pk})
+                self.assertRedirects(
+                    response, reverse("admin:study_content_card_changelist"),
+                )
+                card.refresh_from_db()
+                self.assertEqual(card.owner, saved)
 
     def test_cards_can_be_filtered_by_owner_visibility_and_deprecation(self):
         owner = get_user_model().objects.create(email="owner@example.com")
@@ -673,7 +663,8 @@ class CardAdminTests(TestCase):
         url = reverse("admin:study_content_card_changelist")
         for query, card in (
             ({"owner__id__exact": owner.pk}, make_card(owner=owner)),
-            ({"visibility__exact": "published"}, make_card(visibility="published")),
+            ({"visibility__exact": "published"},
+             make_card(visibility="published", owner=None)),
             ({"is_deprecated__exact": "1"}, make_card(is_deprecated=True)),
         ):
             with self.subTest(query=query):
@@ -693,17 +684,34 @@ class CardAdminTests(TestCase):
             with self.subTest(url=url):
                 self.assertContains(self.client.get(url), "Secret question")
 
+    def test_published_card_is_added_without_an_owner(self):
+        url = reverse("admin:study_content_card_add")
+        error = "A private card needs an owner. A published card cannot have one."
+        for visibility, owner in (("published", self.admin.pk), ("private", "")):
+            with self.subTest(visibility=visibility):
+                response = self.client.post(
+                    url, {**self.data, "visibility": visibility, "owner": owner},
+                )
+                self.assertContains(response, error)
+                self.assertFalse(Card.objects.exists())
+        response = self.client.post(
+            url, {**self.data, "visibility": "published", "owner": ""},
+        )
+        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
+        card = Card.objects.get()
+        self.assertEqual((card.visibility, card.owner), ("published", None))
+
     def test_new_card_can_still_be_added(self):
         author = get_user_model().objects.create(email="author@example.com")
         owner = get_user_model().objects.create(email="owner@example.com")
         tag = Tag.objects.create(name="History")
         response = self.client.post(reverse("admin:study_content_card_add"), {
             **self.data, "author": author.pk, "owner": owner.pk, "length": "long",
-            "grading_type": "scaled", "tags": [tag.pk], "visibility": "published",
+            "grading_type": "scaled", "tags": [tag.pk],
         })
         self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
         card = Card.objects.get()
-        self.assertEqual(card.visibility, "published")
+        self.assertEqual(card.visibility, "private")
         self.assertEqual(
             (card.author, card.owner, card.question, card.answer, card.length,
              card.grading_type, card.grading_criteria, card.llm_grading_info),
@@ -806,11 +814,13 @@ class CardDataIntegrityTests(TestCase):
         self.card.tags.add(self.tag)
 
     def make_card(self, **kwargs):
-        return Card.objects.create(**{
-            "author": self.author, "owner": self.author, "question": "Q",
-            "answer": "A", "grading_type": "binary", "visibility": "published",
-            **kwargs,
-        })
+        fields = {
+            "author": self.author, "question": "Q", "answer": "A",
+            "grading_type": "binary", "visibility": "published", **kwargs,
+        }
+        if fields["visibility"] == "private":
+            fields.setdefault("owner", self.author)
+        return Card.objects.create(**fields)
 
     def make_staff(self):
         return get_user_model().objects.create(email="staff@example.com", is_staff=True)
@@ -824,7 +834,7 @@ class CardDataIntegrityTests(TestCase):
 
     def test_card_author_and_owner_cannot_be_deleted(self):
         owner = get_user_model().objects.create(email="owner@example.com")
-        card = self.make_card(owner=owner)
+        card = self.make_card(owner=owner, visibility="private")
         self.card.delete()
         for user in (self.author, owner):
             with self.subTest(user=user.email):
@@ -963,11 +973,17 @@ class CardDataIntegrityTests(TestCase):
              lambda: CardTag.objects.create(card=self.card, tag=self.tag)),
             ("study_content_cardcoauthor_unique",
              lambda: CardCoAuthor.objects.create(card=self.card, user=self.author)),
-            ("study_content_card_valid_visibility",
+            # Also breaks study_content_card_valid_visibility, which PostgreSQL
+            # checks later.
+            ("study_content_card_only_private_has_owner",
              lambda: self.make_card(visibility="secret")),
             ("study_content_card_published_has_no_parent",
              lambda: self.make_card(
                  visibility="published", parent_card=self.card)),
+            ("study_content_card_only_private_has_owner",
+             lambda: self.make_card(owner=self.author)),
+            ("study_content_card_only_private_has_owner",
+             lambda: self.make_card(visibility="private", owner=None)),
             ("study_content_card_not_own_revision",
              lambda: Card.objects.filter(pk=self.card.pk).update(
                  previous_revision=F("pk"))),
@@ -1009,9 +1025,9 @@ class CardOwnershipMigrationTests(TransactionTestCase):
         executor.loader.build_graph()
         executor.migrate(executor.loader.graph.leaf_nodes())
 
-    def test_existing_cards_are_owned_by_their_author(self):
+    def test_existing_cards_keep_their_author_and_have_no_owner(self):
         card = Card.objects.get()
-        self.assertEqual((card.author, card.owner, card.question), (self.user, self.user, "Q"))
+        self.assertEqual((card.author, card.owner, card.question), (self.user, None, "Q"))
         self.assertEqual(card.decks.get().name, "Deck")
 
     def test_existing_cards_are_published(self):

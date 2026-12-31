@@ -25,9 +25,8 @@ class DeckTestCase(TestCase):
 
     def make_card(self, question, **kwargs):
         return Card.objects.create(**{
-            "author": self.author, "owner": self.author, "question": question,
-            "answer": "A", "grading_type": "binary", "visibility": "published",
-            **kwargs,
+            "author": self.author, "question": question, "answer": "A",
+            "grading_type": "binary", "visibility": "published", **kwargs,
         })
 
     def post_cards(self, action, *cards):
