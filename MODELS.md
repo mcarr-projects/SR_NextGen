@@ -184,7 +184,9 @@ and removes those links, so use deprecation for routine retirement.
 **A card has an author and an owner.** The author wrote the card. It is set at
 creation and never changes, so credit can be given if users publish decks
 later, and content sent to an LLM can be traced to the person who wrote it. The
-owner controls the card and starts as the author. The admin makes the author
+owner controls the card. Through ordinary card creation, the creator starts as
+both author and owner. Administrators adding a card in the admin choose each
+explicitly, and can choose different users. The admin makes the author
 read-only on existing cards.
 
 **Visibility is recorded but not enforced yet.** Every signed-in user still
