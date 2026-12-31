@@ -105,11 +105,10 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 
 Django blocks deletion of a user who owns or authored a deck, owns or created a
 card, or co-authored a card (see [Deck](#deck) for the reason decks are
-protected). It
-also blocks deletion of a published card that has private copies, and of a card
-that has been replaced. A chain of revisions can be deleted one card at a time,
-newest first. Deleting either end of a membership removes the join row and
-leaves the other end intact.
+protected). It also blocks deletion of a published card that has private copies,
+and of a card that has been replaced. A chain of revisions can be deleted one
+card at a time, newest first. Deleting either end of a membership removes the
+join row and leaves the other end intact.
 
 | Table | Database constraint | Effect |
 | --- | --- | --- |
