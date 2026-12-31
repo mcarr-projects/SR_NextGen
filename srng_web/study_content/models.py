@@ -137,7 +137,7 @@ class FixedFieldsModel(models.Model):
 
 
 class Card(FixedFieldsModel):
-    # Who wrote the card. Set at creation and never changed.
+    # Who wrote the card. Set at creation. Only the admin can correct it.
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -301,7 +301,7 @@ class Card(FixedFieldsModel):
         return self.owner_id == user.pk
 
     # Who wrote a card, whether it is published, where it came from and what it
-    # replaced never change.
+    # replaced are fixed, except that the admin can correct the author.
     FIXED_FIELDS = (
         'author_id', 'visibility', 'parent_card_id', 'previous_revision_id',
     )

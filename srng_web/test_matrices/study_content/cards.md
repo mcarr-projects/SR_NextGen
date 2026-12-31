@@ -112,13 +112,15 @@ References are in `CardAdminTests`.
 | Change question, answer, grading type or criteria on an existing card | Offer no field and ignore submitted values | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change LLM guidance, tags or deprecated flag | Save | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
-| Change the author of an existing card | Show it read-only and ignore the submitted value | ✓ | `author_of_an_existing_card_cannot_be_changed` |
+| Change the author of an existing card | Save the new author and keep the owner and co-authors | ✓ | `author_of_an_existing_card_can_be_changed` |
 | Add a published card without an owner | Save it | ✓ | `published_card_is_added_without_an_owner` |
 | Add a published card with an owner, or a private card without one | Report error and save nothing | ✓ | `published_card_is_added_without_an_owner` |
 | Change the owner of an existing card, private or published | Show it read-only and ignore the submitted value | ✓ | `owner_of_an_existing_card_cannot_be_changed` |
 | Filter the card list by owner, visibility or deprecated flag | List only matching cards | ✓ | `cards_can_be_filtered_by_owner_visibility_and_deprecation` |
 | Admin lists or opens another user's private card | Show it | ✓ | `admin_shows_other_users_private_cards` |
-| Open a card and submit co-authors | Show them read-only and ignore submitted values | ✓ | `co_authors_are_shown_but_cannot_be_changed` |
+| Add or remove a co-author | Save | ✓ | `co_authors_can_be_added_and_removed` |
+| Make one user both author and co-author | Report error and save nothing | ✓ | `author_cannot_also_be_a_co_author` |
+| Make a co-author the author and remove them as co-author in one save | Save | ✓ | `author_cannot_also_be_a_co_author` |
 | Open a card and submit a visibility, parent card or previous revision | Show all three read-only and ignore submitted values | ✓ | `visibility_and_origin_are_shown_but_cannot_be_changed` |
 | Restore a deprecated card | Clear the flag | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Delete one card or a selection | Delete only those cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
@@ -171,7 +173,7 @@ References are in `CardDataIntegrityTests` unless another class is given.
 | Deprecate a published card | Leave its private copies unchanged | ✓ | `deprecating_a_published_card_leaves_its_copies_unchanged` |
 | Delete a published card that has private copies | Block the deletion | ✓ | `published_card_with_copies_cannot_be_deleted` |
 | Delete a card that has been replaced, alone or together with its replacement | Block the deletion until the replacement is gone | ✓ | `revisions_can_only_be_deleted_newest_first` |
-| Save an existing card with a different author, parent card or previous revision | Raise an error and keep the saved value | ✓ | `author_and_origin_cannot_change_after_creation` |
+| Save an existing card with a different author, parent card or previous revision outside the admin | Raise an error and keep the saved value | ✓ | `author_and_origin_cannot_change_outside_the_admin` |
 | Save an existing linked card with a different owner or deprecated flag | Save | ✓ | `other_fields_of_a_linked_card_can_change` |
 | Migrate cards created before visibility existed | Mark them published | ✓ | `CardOwnershipMigrationTests.existing_cards_are_published` |
 | Delete a tag | Keep its cards | ✓ | `deleting_a_tag_keeps_its_cards` |

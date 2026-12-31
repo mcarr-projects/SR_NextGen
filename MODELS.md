@@ -167,7 +167,8 @@ Independent variations are copies, linked through `parent_card`.
 
 **Visibility, origin and history are fixed at creation.** `Card.save()` raises
 an error if an existing card's author, visibility, `parent_card` or
-`previous_revision` has changed, so history cannot be rearranged.
+`previous_revision` has changed, so history cannot be rearranged. The author is
+the only one the admin can override.
 `QuerySet.update()` and `bulk_update()` skip this check, so do not use them on
 those fields.
 
@@ -195,23 +196,24 @@ deletion remains possible and removes those links, so use deprecation for
 routine retirement.
 
 **Every card has an author, and a private card has an owner.** The author wrote
-the card. It is set at creation and never changes, so credit can be given if
-users publish decks later, and content sent to an LLM can be traced to the
-person who wrote it. The owner is the user whose private card it is. Through
+the card. It is set at creation, so credit can be given if users publish decks
+later, and content sent to an LLM can be traced to the person who wrote it. Only
+the admin can change it, for the same reason and in the same way as a
+[deck's author](#deck). The owner is the user whose private card it is. Through
 ordinary card creation, the creator starts as both author and owner.
 Administrators adding a private card in the admin choose each explicitly, and
-can choose different users. The admin makes both read-only on existing cards. A
-new owner would leave the card in the previous owner's decks.
+can choose different users. The admin makes the owner read-only on existing
+cards. A new owner would leave the card in the previous owner's decks.
 
 **Co-authors share credit on published cards.** If someone edits a card and it
 is republished, both that person and the author should be credited. The author
-never changes, so `CardCoAuthor` records everyone else who contributed to the
-published content. Nothing adds co-authors yet. Staff edits to a published
+stays the same, so `CardCoAuthor` records everyone else who contributed to the
+published content. Only the admin can add or remove them today. Staff edits to a published
 card, and republishing an edited card, are meant to add them. Editing a private
 card is meant to leave its owner, author and co-authors unchanged, because its
 revision history already records the edit. Copies and later revisions are meant
 to keep the existing list. The database accepts a card's own author as a
-co-author, so the code that adds them must skip the author.
+co-author, so code that adds them must prevent that, as the admin does.
 
 **Card visibility is enforced separately from deck visibility.**
 `Card.objects.visible_to(user)` returns published cards plus the user's own.

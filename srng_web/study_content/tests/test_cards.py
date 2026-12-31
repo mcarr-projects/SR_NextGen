@@ -532,6 +532,8 @@ class CardAdminTests(TestCase):
             "length": "short",
             "grading_type": "binary",
             "visibility": "private",
+            "cardcoauthor_set-TOTAL_FORMS": 0,
+            "cardcoauthor_set-INITIAL_FORMS": 0,
         }
 
     def test_existing_card_content_is_locked_but_other_fields_save(self):
@@ -577,35 +579,73 @@ class CardAdminTests(TestCase):
         card.refresh_from_db()
         self.assertEqual(card.length, "long")
 
-    def test_author_of_an_existing_card_cannot_be_changed(self):
+    def make_credited_card(self, visibility="published"):
+        """A card with a co-author, and the admin form data that keeps both."""
+        editor = get_user_model().objects.create(email=f"{visibility}@example.com")
         card = Card.objects.create(
-            author=self.admin, owner=self.admin, question="Q", answer="A",
-            grading_type="binary",
+            author=self.admin, owner=self.admin if visibility == "private" else None,
+            question="Q", answer="A", grading_type="binary", visibility=visibility,
         )
+        card.co_authors.add(editor)
+        return card, editor, {
+            **self.data,
+            "cardcoauthor_set-TOTAL_FORMS": 1, "cardcoauthor_set-INITIAL_FORMS": 1,
+            "cardcoauthor_set-0-id": card.cardcoauthor_set.get().pk,
+            "cardcoauthor_set-0-card": card.pk, "cardcoauthor_set-0-user": editor.pk,
+        }
+
+    def test_author_of_an_existing_card_can_be_changed(self):
+        other = get_user_model().objects.create(email="other@example.com")
+        for visibility in ("published", "private"):
+            with self.subTest(visibility=visibility):
+                card, editor, data = self.make_credited_card(visibility)
+                owner = card.owner
+                url = reverse("admin:study_content_card_change", args=[card.pk])
+                response = self.client.post(url, {**data, "author": other.pk})
+                self.assertRedirects(
+                    response, reverse("admin:study_content_card_changelist"),
+                )
+                card.refresh_from_db()
+                self.assertEqual((card.author, card.owner), (other, owner))
+                self.assertEqual(card.co_authors.get(), editor)
+
+    def test_co_authors_can_be_added_and_removed(self):
+        card, editor, data = self.make_credited_card()
         other = get_user_model().objects.create(email="other@example.com")
         url = reverse("admin:study_content_card_change", args=[card.pk])
-        form = self.client.get(url).context["adminform"]
-        self.assertIn("author", form.readonly_fields)
-        self.assertNotIn("author", form.form.fields)
-        response = self.client.post(url, {**self.data, "author": other.pk})
-        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
-        card.refresh_from_db()
-        self.assertEqual(card.author, self.admin)
+        self.client.post(url, {
+            **data, "cardcoauthor_set-TOTAL_FORMS": 2, "cardcoauthor_set-1-id": "",
+            "cardcoauthor_set-1-card": card.pk, "cardcoauthor_set-1-user": other.pk,
+        })
+        self.assertCountEqual(card.co_authors.all(), [editor, other])
+        self.client.post(url, {
+            **data, "cardcoauthor_set-0-id": card.cardcoauthor_set.get(user=editor).pk,
+            "cardcoauthor_set-0-DELETE": "on",
+        })
+        self.assertEqual(card.co_authors.get(), other)
 
-    def test_co_authors_are_shown_but_cannot_be_changed(self):
-        card = Card.objects.create(
-            author=self.admin, owner=self.admin, question="Q", answer="A",
-            grading_type="binary",
-        )
-        editor = get_user_model().objects.create(email="editor@example.com")
-        card.co_authors.add(editor)
+    def test_author_cannot_also_be_a_co_author(self):
+        card, editor, data = self.make_credited_card()
         url = reverse("admin:study_content_card_change", args=[card.pk])
-        response = self.client.get(url)
-        self.assertContains(response, '<div class="readonly">editor@example.com</div>')
-        self.assertNotIn("co_authors", response.context["adminform"].form.fields)
-        response = self.client.post(url, {**self.data, "co_authors": [self.admin.pk]})
-        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
-        self.assertEqual(card.co_authors.get(), editor)
+        for change in (
+            {"cardcoauthor_set-0-user": self.admin.pk}, {"author": editor.pk},
+        ):
+            with self.subTest(change=change):
+                response = self.client.post(url, {**data, **change})
+                self.assertContains(
+                    response, "A card&#x27;s author can&#x27;t also be a co-author.",
+                )
+                card.refresh_from_db()
+                self.assertEqual(
+                    (card.author, card.co_authors.get()), (self.admin, editor),
+                )
+
+        # Removing the co-author in the same save lets them become the author.
+        self.client.post(
+            url, {**data, "author": editor.pk, "cardcoauthor_set-0-DELETE": "on"},
+        )
+        card.refresh_from_db()
+        self.assertEqual((card.author, card.co_authors.count()), (editor, 0))
 
     def test_visibility_and_origin_are_shown_but_cannot_be_changed(self):
         source, card = (
@@ -927,7 +967,7 @@ class CardDataIntegrityTests(TestCase):
         first.delete()
         self.assertEqual(Card.objects.get(), self.card)
 
-    def test_author_and_origin_cannot_change_after_creation(self):
+    def test_author_and_origin_cannot_change_outside_the_admin(self):
         published, old, other = (self.make_card() for _ in range(3))
         user = get_user_model().objects.create(email="other@example.com")
         linked = self.make_card(
