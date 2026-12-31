@@ -22,7 +22,8 @@ class CardCreateView(LoginRequiredMixin, CreateView):
 
     def form_valid(self,form):
         form.instance.author = self.request.user
-        form.instance.owner = self.request.user
+        if form.instance.visibility == Card.Visibility.PRIVATE:
+            form.instance.owner = self.request.user
 
         with transaction.atomic():
             response = super().form_valid(form)

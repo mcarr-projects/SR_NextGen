@@ -101,8 +101,8 @@ class CardQuerySet(models.QuerySet):
         """Published cards plus the user's own.
 
         Staff have no access to other users' private cards here. They use the
-        admin for that. A deprecated published card is withdrawn, so only its
-        owner and staff still see it.
+        admin for that. A deprecated published card is withdrawn, so only staff
+        still see it.
         """
         published = models.Q(visibility=Card.Visibility.PUBLISHED)
         if not user.is_staff:
@@ -149,11 +149,13 @@ class Card(FixedFieldsModel):
         related_name='co_authored_cards',
         blank=True,
     )
-    # Who controls the card. Starts as the author and can change.
+    # Whose private card this is. A published card has no owner.
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name='cards',
+        null=True,
+        blank=True,
     )
 
     class Visibility(models.TextChoices):
@@ -238,6 +240,16 @@ class Card(FixedFieldsModel):
             models.CheckConstraint(
                 condition=models.Q(visibility__in=['published', 'private']),
                 name='study_content_card_valid_visibility',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(visibility='published', owner__isnull=True)
+                    | models.Q(visibility='private', owner__isnull=False)
+                ),
+                name='study_content_card_only_private_has_owner',
+                violation_error_message=(
+                    'A private card needs an owner. A published card cannot have one.'
+                ),
             ),
             models.CheckConstraint(
                 condition=(

@@ -7,7 +7,7 @@ for permissions and workflow behavior.
 ```mermaid
 erDiagram
     User ||--o{ Card : authors
-    User ||--o{ Card : owns
+    User |o--o{ Card : owns
     User }o--o{ Card : co-authors
     User ||--o{ Deck : authors
     User ||--o{ Deck : owns
@@ -77,7 +77,7 @@ sign-up, sign-in and user administration rules.
 ### Schema
 
 ```sql
-study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK, visibility VARCHAR(9), parent_card_id BIGINT FK NULL, previous_revision_id BIGINT FK UNIQUE NULL, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK NULL, visibility VARCHAR(9), parent_card_id BIGINT FK NULL, previous_revision_id BIGINT FK UNIQUE NULL, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
 study_content_cardcoauthor (id BIGINT PK, card_id BIGINT FK, user_id BIGINT FK)
 study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
 study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
@@ -115,6 +115,7 @@ leaves the other end intact.
 | `Card` | `CHECK (length IN ('short', 'medium', 'long'))` | Every card has a recognized length. |
 | `Card` | `CHECK (grading_type IN ('binary', 'scaled'))` | Every card has a grading method. |
 | `Card` | `CHECK (visibility IN ('published', 'private'))` | Every card has a recognized visibility. |
+| `Card` | `CHECK (visibility = 'published' AND owner_id IS NULL OR visibility = 'private' AND owner_id IS NOT NULL)` | A private card has an owner. A published card has none. |
 | `Card` | `CHECK (visibility = 'private' OR parent_card_id IS NULL)` | Only a private card can have a parent card. |
 | `Card` | `CHECK (previous_revision_id IS NULL OR previous_revision_id <> id)` | A card cannot replace itself. |
 | `Card` | `UNIQUE (previous_revision_id)` | A card has at most one replacement. |
@@ -184,19 +185,21 @@ apply those criteria without changing the standard. It stays editable, as do
 tags. Optional grading text uses an empty string for an omitted value.
 
 **Deprecation preserves the card and its relationships.** Setting
-`is_deprecated` hides the card from decks and from the default browser view.
-Its owner can still find it by showing deprecated cards. If it is published,
-staff can too. Existing tag and deck links remain. Clearing the flag makes the
-card visible again in every deck that still links to it. Admin deletion remains
-possible and removes those links, so use deprecation for routine retirement.
+`is_deprecated` hides the card from decks and from the default browser view. A
+private card's owner can still find it by showing deprecated cards, and so can
+staff for a published card. Existing tag and deck links remain. Clearing the
+flag makes the card visible again in every deck that still links to it. Admin
+deletion remains possible and removes those links, so use deprecation for
+routine retirement.
 
-**A card has an author and an owner.** The author wrote the card. It is set at
-creation and never changes, so credit can be given if users publish decks
-later, and content sent to an LLM can be traced to the person who wrote it. The
-owner controls the card. Through ordinary card creation, the creator starts as
-both author and owner. Administrators adding a card in the admin choose each
-explicitly, and can choose different users. The admin makes the author
-read-only on existing cards.
+**Every card has an author, and a private card has an owner.** The author wrote
+the card. It is set at creation and never changes, so credit can be given if
+users publish decks later, and content sent to an LLM can be traced to the
+person who wrote it. The owner is the user whose private card it is. Through
+ordinary card creation, the creator starts as both author and owner.
+Administrators adding a private card in the admin choose each explicitly, and
+can choose different users. The admin makes both read-only on existing cards. A
+new owner would leave the card in the previous owner's decks.
 
 **Co-authors share credit for edited content.** If someone other than the
 author edits a card that is later republished, both should be credited. The
@@ -219,13 +222,13 @@ published card private would break the copies that name it as their parent.
 Content moves between the two only by being copied. Cards that existed before
 the field was added are published because everyone could already see them.
 
-**Admins can reassign a published card's owner.** This is kept for security and
-testing, such as withdrawing a card with problematic content instead of
-deleting it, to test or train automated detection. A deprecated published card
-is visible only to its owner and staff, so changing its owner also hides it
-from the previous one. The author stays the same. The admin refuses to change a
-private card's owner, because the card would stay in the previous owner's
-decks. Being an author or co-author gives no access to a card.
+**A published card has no owner.** After publishing, a user's only connection
+to a card is the recorded authorship. Staff manage published cards through
+their permissions. Deprecating one hides it from everyone but staff, which
+withdraws problematic content without deleting it. Being an author or co-author
+gives no access to a card. An empty owner was chosen over a system account,
+which every query and admin list would have to treat as special, and over an
+administrator's own account.
 
 #### Tag
 
