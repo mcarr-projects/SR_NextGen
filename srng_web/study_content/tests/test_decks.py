@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
@@ -207,6 +209,86 @@ class DeckCardPrivacyTests(DeckTestCase):
     def test_staff_cannot_add_cards_to_another_users_private_deck(self):
         self.make_private()
         self.assert_only_these_can_be_added()
+
+
+class DeckCardAdminTests(DeckTestCase):
+    """The admin follows the same card rules as the deck page."""
+
+    def setUp(self):
+        super().setUp()
+        self.admin = get_user_model().objects.create_superuser(email="admin@example.com")
+        self.client.force_login(self.admin)
+        self.retired = self.make_card("Retired", is_deprecated=True)
+        self.owned = self.make_card("Owned", owner=self.owner, visibility="private")
+        self.others = self.make_card("Other", owner=self.other, visibility="private")
+
+    def form_data(self, *cards, saved=(), **kwargs):
+        """Admin form data for a deck with these cards, ``saved`` ones first."""
+        data = {
+            "author": self.owner.pk, "owner": "", "name": "Biology",
+            "visibility": "published",
+            "deckcard_set-TOTAL_FORMS": len(saved) + len(cards),
+            "deckcard_set-INITIAL_FORMS": len(saved), **kwargs,
+        }
+        for n, membership in enumerate(saved):
+            data[f"deckcard_set-{n}-id"] = membership.pk
+            data[f"deckcard_set-{n}-card"] = membership.card_id
+        for n, card in enumerate(cards, len(saved)):
+            data[f"deckcard_set-{n}-card"] = card.pk
+        return data
+
+    def test_admin_can_add_only_cards_the_deck_can_hold(self):
+        published = "Choose an active published card."
+        private = "Choose one of the deck owner&#x27;s active private cards."
+        for visibility, owner, allowed, error in (
+            ("published", None, self.card, published),
+            ("private", self.owner, self.owned, private),
+        ):
+            deck = Deck.objects.create(
+                author=self.owner, owner=owner, name="Existing", visibility=visibility,
+            )
+            fields = {
+                "visibility": visibility, "owner": owner.pk if owner else "",
+            }
+            for url in (
+                reverse("admin:study_content_deck_add"),
+                reverse("admin:study_content_deck_change", args=[deck.pk]),
+            ):
+                for card in (self.card, self.retired, self.owned, self.others):
+                    with self.subTest(url=url, visibility=visibility, card=card.question):
+                        response = self.client.post(url, self.form_data(card, **fields))
+                        saved = DeckCard.objects.filter(card=card)
+                        self.assertEqual(saved.exists(), card == allowed)
+                        if card != allowed:
+                            self.assertContains(response, error)
+                        saved.delete()
+                Deck.objects.filter(name="Biology").exclude(pk=deck.pk).delete()
+
+    def test_admin_can_save_a_deck_that_holds_a_deprecated_card(self):
+        self.deck.cards.add(self.retired)
+        url = reverse("admin:study_content_deck_change", args=[self.deck.pk])
+        response = self.client.post(
+            url, self.form_data(self.card, saved=self.deck.deckcard_set.all()),
+        )
+        self.assertRedirects(response, reverse("admin:study_content_deck_changelist"))
+        self.assertCountEqual(self.deck.cards.all(), [self.retired, self.card])
+
+    def test_admin_cannot_change_a_decks_visibility_or_owner(self):
+        for private in (False, True):
+            with self.subTest(private=private):
+                if private:
+                    self.make_private()
+                before = (self.deck.visibility, self.deck.owner)
+                url = reverse("admin:study_content_deck_change", args=[self.deck.pk])
+                form = self.client.get(url).context["adminform"]
+                self.assertLessEqual({"visibility", "owner"}, set(form.readonly_fields))
+                self.client.post(url, self.form_data(
+                    owner=self.other.pk,
+                    visibility="published" if private else "private",
+                ))
+                self.deck.refresh_from_db()
+                self.assertEqual(self.deck.name, "Biology")
+                self.assertEqual((self.deck.visibility, self.deck.owner), before)
 
 
 class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
@@ -443,6 +525,13 @@ class DeckNameAndMembershipTests(DeckTestCase):
         self.assertContains(response, "no longer available")
         self.assertEqual(self.deck.cards.count(), 1)
 
+    def test_card_deprecated_while_being_added_shows_an_error(self):
+        # Simulates another request deprecating the card after the form check.
+        with patch.object(Deck, "add_cards", side_effect=ValueError):
+            response = self.post_cards("add", self.card)
+        self.assertContains(response, "no longer available")
+        self.assertNotContains(response, "Cards Added")
+
     def test_removing_a_card_that_is_not_in_the_deck_shows_an_error(self):
         self.deck.cards.add(self.card)
         response = self.post_cards("remove", self.make_card("Second question"))
@@ -522,12 +611,34 @@ class DeckDataIntegrityTests(DeckTestCase):
                     protected.delete()
                 self.assertTrue(Deck.objects.filter(pk=deck.pk).exists())
 
-    def test_deck_author_cannot_change_outside_the_admin(self):
-        self.deck.author = self.other
-        with self.assertRaisesMessage(ValueError, "author_id cannot change"):
-            self.deck.save()
-        self.deck.refresh_from_db()
-        self.assertEqual(self.deck.author, self.owner)
+    def test_author_visibility_and_owner_cannot_change_outside_the_admin(self):
+        self.make_private()
+        for field, value in (
+            ("author", self.other), ("owner", self.other), ("visibility", "published"),
+        ):
+            with self.subTest(field=field):
+                deck = Deck.objects.get(pk=self.deck.pk)
+                setattr(deck, field, value)
+                with self.assertRaisesMessage(ValueError, "cannot change"):
+                    deck.save()
+                self.assertEqual(
+                    getattr(Deck.objects.get(pk=self.deck.pk), field),
+                    getattr(self.deck, field),
+                )
+
+    def test_add_cards_adds_nothing_if_the_deck_cannot_hold_one(self):
+        self.deck.cards.clear()
+        second = self.make_card("Second question")
+        private = self.make_card("Private", owner=self.owner, visibility="private")
+        retired = self.make_card("Retired", is_deprecated=True)
+        for card in (private, retired):
+            with self.subTest(card=card.question):
+                with self.assertRaisesMessage(ValueError, "can't hold"):
+                    self.deck.add_cards([self.card, card])
+                self.assertFalse(self.deck.cards.exists())
+        self.deck.add_cards([self.card, second])
+        self.deck.add_cards([self.card])
+        self.assertCountEqual(self.deck.cards.all(), [self.card, second])
 
     def test_database_rejects_invalid_rows(self):
         Deck.objects.create(

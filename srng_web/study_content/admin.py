@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.forms import BaseInlineFormSet
 from .models import Card, Deck, DeckCard, Tag
 
 @admin.register(Tag)
@@ -39,8 +40,27 @@ class CardAdmin(admin.ModelAdmin):
         return (*readonly_fields, *self.locked_fields)
 
 
+class DeckCardFormSet(BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        deck = self.instance
+        if deck.visibility == Deck.Visibility.PUBLISHED:
+            message = 'Choose an active published card.'
+        else:
+            message = "Choose one of the deck owner's active private cards."
+        for form in self.forms:
+            card = getattr(form, 'cleaned_data', {}).get('card')
+            # A card already in the deck may have been deprecated since. Keep it.
+            if (
+                card and 'card' in form.changed_data and not form.cleaned_data.get('DELETE')
+                and not deck.allowed_cards().filter(pk=card.pk).exists()
+            ):
+                form.add_error('card', message)
+
+
 class DeckCardInline(admin.TabularInline):
     model = DeckCard
+    formset = DeckCardFormSet
     autocomplete_fields = ('card',)
     extra = 0
 
@@ -52,6 +72,11 @@ class DeckAdmin(admin.ModelAdmin):
     search_fields = ('name', 'owner__email')
     readonly_fields = ('source_deck', 'created_at', 'updated_at')
     inlines = (DeckCardInline,)
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = super().get_readonly_fields(request, obj)
+        # Set only when a deck is created. See Deck.FIXED_FIELDS.
+        return readonly_fields if obj is None else (*readonly_fields, 'owner', 'visibility')
 
     def save_model(self, request, obj, form, change):
         # Admins can correct a deck's author. Other code can't change it.

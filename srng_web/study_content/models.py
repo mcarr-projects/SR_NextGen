@@ -344,7 +344,9 @@ class DeckQuerySet(models.QuerySet):
 class Deck(FixedFieldsModel):
     """A named collection of cards, shared with everyone while published."""
 
-    FIXED_FIELDS = ('author_id',)
+    # Changing the visibility or owner would leave cards in the deck that it
+    # can't hold.
+    FIXED_FIELDS = ('author_id', 'visibility', 'owner_id')
 
     class Visibility(models.TextChoices):
         PUBLISHED = 'published', 'Published'
@@ -435,6 +437,29 @@ class Deck(FixedFieldsModel):
         return user.is_staff or (
             self.visibility == self.Visibility.PRIVATE and self.owner_id == user.pk
         )
+
+    def allowed_cards(self):
+        """Active cards this deck can hold.
+
+        Published cards for a published deck, and the owner's private cards for
+        a private one.
+        """
+        return Card.objects.filter(
+            is_deprecated=False, visibility=self.visibility, owner=self.owner_id,
+        )
+
+    def add_cards(self, cards):
+        """Add cards, or none of them if the deck can't hold one.
+
+        Use this instead of ``deck.cards.add()``, which checks nothing.
+        """
+        ids = {card.pk for card in cards}
+        with transaction.atomic():
+            # Locked so that no card can be deprecated before it is added.
+            allowed = self.allowed_cards().filter(pk__in=ids).order_by('pk')
+            if len(allowed.select_for_update()) != len(ids):
+                raise ValueError("This deck can't hold one of those cards.")
+            self.cards.add(*ids)
 
     def __str__(self):
         return self.name

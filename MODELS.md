@@ -271,6 +271,10 @@ example to remove credit from a user with an offensive name. It does this with
 them. `PROTECT` blocks the deletion, whereas `CASCADE` would remove the
 decks along with their owner.
 
+**A deck's visibility and owner are fixed at creation.** Changing either would
+leave cards in the deck that it can't hold. `Deck.save()` refuses the change,
+and the admin shows both as read-only on existing decks.
+
 **An imported deck outlives its source.** `source_deck` records which published
 deck a private deck was imported from. Deleting the source clears the field and
 leaves the private deck and its cards in place. Importing is not available yet.
@@ -280,11 +284,16 @@ for who can create, view or change each kind of deck.
 
 #### DeckCard
 
-**Adding a card creates a membership.** The deck page offers published cards
-for a published deck, and the deck owner's private cards for a private one. The
-admin and the database accept any card. Two decks that include the same card
-share its ID, so deprecating that card affects both decks. Removing it from one
-deck leaves it in the other.
+**A deck holds only its own kind of card.** A published deck accepts active
+published cards, and a private deck accepts its owner's active private cards.
+`Deck.allowed_cards()` defines this for the deck page and the admin. A check
+constraint sees only one row, so the database accepts any card. Code must use
+`Deck.add_cards()`, which checks the cards and locks them until they are added.
+`deck.cards.add()` skips the check. A card deprecated later keeps its place.
+
+**Decks can share a card.** Two decks that include the same card share its ID,
+so deprecating that card affects both decks. Removing it from one deck leaves
+it in the other.
 
 Django generates the card–tag join table automatically. Deck membership has an
 explicit model so a property specific to one pairing, such as a card's position
