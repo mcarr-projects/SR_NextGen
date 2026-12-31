@@ -130,11 +130,11 @@ class Card(models.Model):
         editable=False,
     )
     # The card this one replaced. One-to-one, so a card has at most one
-    # replacement and its history is a single line. RESTRICT blocks deleting
-    # part of that history but allows deleting all of it together.
+    # replacement and its history is a single line. PROTECT means that
+    # history can only be deleted from its newest card backwards.
     previous_revision = models.OneToOneField(
         'self',
-        on_delete=models.RESTRICT,
+        on_delete=models.PROTECT,
         related_name='next_revision',
         null=True,
         blank=True,
@@ -221,6 +221,17 @@ class Card(models.Model):
 
         if errors:
             raise ValidationError(errors)
+
+    # Who wrote a card, where it came from and what it replaced never change.
+    FIXED_FIELDS = ('author_id', 'parent_card_id', 'previous_revision_id')
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            saved = Card.objects.filter(pk=self.pk).values(*self.FIXED_FIELDS).first()
+            for name, value in (saved or {}).items():
+                if getattr(self, name) != value:
+                    raise ValueError(f"A card's {name} cannot change after creation.")
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.question

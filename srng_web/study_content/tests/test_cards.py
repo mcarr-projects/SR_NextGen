@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.db.models import F, ProtectedError, RestrictedError
+from django.db.models import F, ProtectedError
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
@@ -595,8 +595,9 @@ class CardAdminTests(TestCase):
             "action": "delete_selected", "post": "yes",
             "_selected_action": [old.pk, new.pk],
         })
-        self.assertRedirects(response, changelist)
-        self.assertEqual(Card.objects.get(), published)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(new.question, "".join(response.context["protected"]))
+        self.assertEqual(Card.objects.count(), 3)
 
     def test_deleting_a_card_requires_admin_permission(self):
         card = Card.objects.create(
@@ -687,23 +688,49 @@ class CardDataIntegrityTests(TestCase):
             self.card.delete()
         self.assertEqual(Card.objects.count(), 2)
 
-    def test_revisions_can_only_be_deleted_newest_first_or_together(self):
-        def make_history():
-            first = self.make_card()
-            second = self.make_card(previous_revision=first)
-            return first, second
-
-        first, second = make_history()
-        with self.assertRaises(RestrictedError):
-            first.delete()
-        self.assertEqual(Card.objects.count(), 3)
+    def test_revisions_can_only_be_deleted_newest_first(self):
+        first = self.make_card()
+        second = self.make_card(previous_revision=first)
+        history = Card.objects.filter(pk__in=[first.pk, second.pk])
+        for delete in (first.delete, history.delete):
+            with self.assertRaises(ProtectedError):
+                delete()
+            self.assertEqual(Card.objects.count(), 3)
         second.delete()
         first.delete()
         self.assertEqual(Card.objects.get(), self.card)
 
-        history = make_history()
-        Card.objects.filter(pk__in=[card.pk for card in history]).delete()
-        self.assertEqual(Card.objects.get(), self.card)
+    def test_author_and_origin_cannot_change_after_creation(self):
+        published, old, other = (self.make_card() for _ in range(3))
+        user = get_user_model().objects.create(email="other@example.com")
+        linked = self.make_card(
+            visibility="private", parent_card=published, previous_revision=old,
+        )
+        unlinked = self.make_card(visibility="private")
+        for card, field, value in (
+            (linked, "author", user),
+            (linked, "parent_card", other), (linked, "parent_card", None),
+            (linked, "previous_revision", other), (linked, "previous_revision", None),
+            (unlinked, "parent_card", other), (unlinked, "previous_revision", other),
+        ):
+            with self.subTest(linked=card == linked, field=field, value=value):
+                changed = Card.objects.get(pk=card.pk)
+                setattr(changed, field, value)
+                with self.assertRaisesMessage(ValueError, f"{field}_id cannot change"):
+                    changed.save()
+                self.assertEqual(
+                    getattr(Card.objects.get(pk=card.pk), field), getattr(card, field),
+                )
+
+    def test_other_fields_of_a_linked_card_can_change(self):
+        card = self.make_card(
+            visibility="private", parent_card=self.card, previous_revision=self.card,
+        )
+        card.owner = get_user_model().objects.create(email="new@example.com")
+        card.is_deprecated = True
+        card.save()
+        card.refresh_from_db()
+        self.assertEqual((card.owner.email, card.is_deprecated), ("new@example.com", True))
 
     def test_database_rejects_invalid_rows(self):
         CardTag = Card.tags.through
