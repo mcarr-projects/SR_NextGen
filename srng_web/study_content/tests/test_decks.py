@@ -24,10 +24,10 @@ class DeckTestCase(TestCase):
         self.client.force_login(self.staff)
 
     def make_card(self, question, **kwargs):
-        return Card.objects.create(
-            author=self.author, owner=self.author, question=question, answer="A",
-            grading_type="binary", **kwargs,
-        )
+        return Card.objects.create(**{
+            "author": self.author, "owner": self.author, "question": question,
+            "answer": "A", "grading_type": "binary", **kwargs,
+        })
 
     def post_cards(self, action, *cards):
         return self.client.post(
@@ -97,10 +97,9 @@ class DeckAccessTests(DeckTestCase):
             (self.deck.name, self.deck.owner), ("World Geography", self.owner),
         )
 
-    def test_staff_can_edit_another_users_private_deck(self):
+    def test_staff_can_rename_and_empty_another_users_private_deck(self):
         self.make_private()
-        self.post_cards("add", self.card)
-        self.assertEqual(list(self.deck.cards.all()), [self.card])
+        self.deck.cards.add(self.card)
         self.post_cards("remove", self.card)
         self.assertFalse(self.deck.cards.exists())
         self.rename("World Geography")
@@ -115,10 +114,11 @@ class DeckAccessTests(DeckTestCase):
     def test_non_staff_owner_can_edit_a_private_deck(self):
         self.make_private()
         self.client.force_login(self.owner)
+        card = self.make_card("My question", owner=self.owner, visibility="private")
         self.assertContains(self.client.get(self.deck_url), "Add Selected Cards")
-        self.post_cards("add", self.card)
-        self.assertEqual(list(self.deck.cards.all()), [self.card])
-        self.post_cards("remove", self.card)
+        self.post_cards("add", card)
+        self.assertEqual(list(self.deck.cards.all()), [card])
+        self.post_cards("remove", card)
         self.assertFalse(self.deck.cards.exists())
         self.rename("My Geography")
         self.deck.refresh_from_db()
@@ -146,6 +146,56 @@ class DeckAccessTests(DeckTestCase):
         self.client.force_login(self.other)
         response = self.client.get(reverse("study_content:card_browse"))
         self.assertContains(response, "Private deck question")
+
+
+class DeckCardPrivacyTests(DeckTestCase):
+    def setUp(self):
+        super().setUp()
+        self.private = {
+            user: self.make_card(
+                f"Private to {user.email}", owner=user, visibility="private",
+            ) for user in (self.staff, self.owner, self.other)
+        }
+
+    def test_private_cards_in_a_deck_are_shown_only_to_their_owner(self):
+        # The pages never allow this, but the database does.
+        self.deck.cards.add(self.card, self.private[self.owner])
+        for visibility in ("published", "private"):
+            Deck.objects.filter(pk=self.deck.pk).update(visibility=visibility)
+            for user, expected, count in (
+                (self.owner, [self.card, self.private[self.owner]], "(2 cards)"),
+                (self.staff, [self.card], "(1 card)"),
+            ):
+                with self.subTest(visibility=visibility, user=user.email):
+                    self.client.force_login(user)
+                    response = self.client.get(self.deck_url)
+                    self.assertEqual(list(response.context["used_cards"]), expected)
+                    self.assertContains(self.client.get(self.manage_url), count)
+
+    def assert_only_these_can_be_added(self, *allowed):
+        response = self.client.get(self.deck_url)
+        self.assertEqual(list(response.context["available_cards"]), list(allowed))
+        for card in Card.objects.all():
+            with self.subTest(card=card.question):
+                self.deck.cards.clear()
+                response = self.post_cards("add", card)
+                self.assertContains(
+                    response,
+                    "Cards Added" if card in allowed else "no longer available",
+                )
+                self.assertEqual(self.deck.cards.exists(), card in allowed)
+
+    def test_published_deck_accepts_only_published_cards(self):
+        self.assert_only_these_can_be_added(self.card)
+
+    def test_private_deck_accepts_only_its_owners_private_cards(self):
+        Deck.objects.filter(pk=self.deck.pk).update(visibility="private")
+        self.client.force_login(self.owner)
+        self.assert_only_these_can_be_added(self.private[self.owner])
+
+    def test_staff_cannot_add_cards_to_another_users_private_deck(self):
+        Deck.objects.filter(pk=self.deck.pk).update(visibility="private")
+        self.assert_only_these_can_be_added()
 
 
 class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):

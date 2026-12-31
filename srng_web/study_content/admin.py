@@ -11,8 +11,7 @@ class CardAdmin(admin.ModelAdmin):
     list_display = ('id', 'question', 'author', 'owner', 'length', 'grading_type', 'is_deprecated')
     list_filter = ('length', 'grading_type', 'is_deprecated')
     search_fields = ('question', 'answer')
-    # Visibility stays read-only until private cards are actually hidden from
-    # other users. Setting it now would promise privacy that doesn't exist.
+    # Visibility stays read-only until staff can choose it for a new card.
     readonly_fields = (
         'co_authors', 'visibility', 'parent_card', 'previous_revision',
         'created_at', 'updated_at',

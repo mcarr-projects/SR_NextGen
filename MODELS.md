@@ -182,9 +182,10 @@ tags. Optional grading text uses an empty string for an omitted value.
 
 **Deprecation preserves the card and its relationships.** Setting
 `is_deprecated` hides the card from decks and from the default browser view.
-Existing tag and deck links remain. Clearing the flag makes the card visible
-again in every deck that still links to it. Admin deletion remains possible
-and removes those links, so use deprecation for routine retirement.
+Its owner can still find it by showing deprecated cards. If it is published,
+staff can too. Existing tag and deck links remain. Clearing the flag makes the
+card visible again in every deck that still links to it. Admin deletion remains
+possible and removes those links, so use deprecation for routine retirement.
 
 **A card has an author and an owner.** The author wrote the card. It is set at
 creation and never changes, so credit can be given if users publish decks
@@ -204,24 +205,30 @@ revision history already records the edit. Copies and later revisions are meant
 to keep the existing list. The database accepts a card's own author as a
 co-author, so the code that adds them must skip the author.
 
-**Visibility is recorded but not enforced yet.** Every signed-in user still
-sees every card, including one marked `private`. The admin shows visibility
-read-only until that changes. New cards default to `published`, and cards that
-existed before the field was added are published because everyone could already
-see them.
+**Card visibility is enforced separately from deck visibility.**
+`Card.objects.visible_to(user)` returns published cards plus the user's own.
+Use it for every query behind a normal page. Staff get no exception for other
+users' private cards, which they can reach only through the admin. New cards
+still default to `published`, and the admin shows visibility read-only. Cards
+that existed before the field was added are published because everyone could
+already see them.
 
 **Admins can reassign a card's owner.** This is kept for security and testing,
-such as making a card with problematic content private instead of deleting it,
-to test or train automated detection. Private cards are not hidden yet (see
-[Card privacy](#open-design-questions)). The new owner gains the right to
-deprecate the card, and the author stays the same.
+such as withdrawing a card with problematic content instead of deleting it, to
+test or train automated detection. A deprecated published card is visible only
+to its owner and staff, so changing its owner also hides it from the previous
+one. The author stays the same. Being an author or co-author gives no access to
+a card.
 
 #### Tag
 
 **Tags share one vocabulary across users.** A tag has no owner. PostgreSQL's
-`LOWER()` determines whether two names match. Use `Tag.objects.matching()`
-for lookups so application queries and the unique index agree even when Python
-and PostgreSQL handle Unicode case differently.
+`LOWER()` determines whether two names match. Use `Tag.objects.matching()` for
+lookups so application queries and the unique index agree even when Python and
+PostgreSQL handle Unicode case differently. The card browser offers and
+recognizes only tags on cards the user can see, because a tag's name could
+reveal something about a private card. One small leak remains: entering a tag
+that someone else already created shows that person's capitalization.
 
 **Display formatting is separate from uniqueness.** `normalize_tag_name()`
 collapses whitespace and uppercases the first letter of each word, leaving the
@@ -234,8 +241,8 @@ must normalize names themselves. The unique index applies to every write.
 **Ownership and publication are independent.** The owner identifies whose
 collection it is. Visibility determines whether the deck is offered to other
 users. New decks default to `published`. A private deck limits access to the
-collection. Its cards retain their own authors and owners, and remain visible in the
-card browser under the usual filters.
+collection, not to its cards. Each card keeps its own author, owner and
+visibility, so a deck page leaves out any private card the user doesn't own.
 
 **Deleting a user must not delete their decks.** Other people may be using
 them. `PROTECT` blocks the deletion, whereas `CASCADE` would remove the
@@ -250,9 +257,11 @@ for who can create, view or change each kind of deck.
 
 #### DeckCard
 
-**Adding a card creates a membership.** A deck can contain cards by any author.
-Two decks that include the same card share its ID, so deprecating that card
-affects both decks. Removing it from one deck leaves it in the other.
+**Adding a card creates a membership.** The deck page offers published cards
+for a published deck, and the deck owner's private cards for a private one. The
+admin and the database accept any card. Two decks that include the same card
+share its ID, so deprecating that card affects both decks. Removing it from one
+deck leaves it in the other.
 
 Django generates the card–tag join table automatically. Deck membership has an
 explicit model so a property specific to one pairing, such as a card's position
@@ -270,7 +279,3 @@ The following proposals are still under discussion.
 - **Deck imports.** The proposed workflow gives the importing user a private
   deck with private copies of its cards. How to treat cards the user already
   has a copy of, and a deck name already in use, remains open.
-- **Card privacy.** Hiding private cards from other users is planned. Staff and
-  admins will need a way to view every card and deck. How that works is
-  undecided. A private deck alone still leaves its cards visible in the card
-  browser.

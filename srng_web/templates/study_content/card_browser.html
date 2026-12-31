@@ -182,13 +182,14 @@
 
                     <h3>Details</h3>
                     <p>ID: {{ card.pk }}</p>
+                    <p>Visibility: {{ card.get_visibility_display }}</p>
                     <p>Deprecated: {{ card.is_deprecated|yesno:'Yes,No' }}</p>
                     <p>Created: {{ card.created_at }}</p>
                     <p>Updated: {{ card.updated_at }}</p>
 
-                    {% if not card.is_deprecated %}{% if user.is_staff or card.owner_id == user.pk %}
+                    {% if card.can_deprecate and not card.is_deprecated %}
                     <p><a href="{% url 'study_content:deprecate_card' card.pk %}">Deprecate card</a></p>
-                    {% endif %}{% endif %}
+                    {% endif %}
                 </template>
             </li>
             {% empty %}
