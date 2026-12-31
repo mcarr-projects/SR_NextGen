@@ -48,13 +48,18 @@ References are in `CardCreationTests`.
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Anonymous GET or POST | Redirect to login and save nothing | ✓ | `anonymous_visitor_is_redirected_to_login` |
-| Staff or non-staff user submits a valid card | Save an active card, make the creator its author and owner, and confirm | ✓ | `signed_in_user_can_save_a_card` |
+| Staff or non-staff user submits a valid card | Save an active, private card, make the creator its author and owner, and confirm | ✓ | `signed_in_user_can_save_a_card` |
+| Staff opens the form | Offer visibility, set to private | ✓ | `staff_can_publish_a_new_card` |
+| Staff chooses published | Publish the card | ✓ | `staff_can_publish_a_new_card` |
+| Staff submits no visibility or an unrecognised one | Report error and save nothing | ✓ | `staff_must_choose_a_valid_visibility` |
+| Non-staff user opens the form | Say the card will be private and offer no visibility | ✓ | `non_staff_users_cannot_publish_a_card` |
+| Non-staff user submits `published` anyway | Save the card as private | ✓ | `non_staff_users_cannot_publish_a_card` |
 | Surrounding whitespace in text fields | Save the trimmed text | ✓ | `all_fields_are_saved_without_surrounding_whitespace` |
 | Omit criteria, LLM guidance and tags | Save empty strings and no tags | ✓ | `optional_fields_can_be_left_out` |
 | Omitted, blank or whitespace-only question or answer | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Omitted, blank or unrecognised length or grading type | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Form is rejected | Refill every valid field, including tags | ✓ | `rejected_card_keeps_what_was_typed` |
-| Request also sends an author, owner, deprecated flag, visibility, parent card or previous revision | Ignore them | ✓ | `undisplayed_fields_cannot_be_set_by_the_request` |
+| Request also sends an author, owner, deprecated flag, parent card or previous revision | Ignore them | ✓ | `undisplayed_fields_cannot_be_set_by_the_request` |
 
 ## Browsing
 
@@ -102,12 +107,14 @@ References are in `CardAdminTests`.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Add a card | Save the author, owner, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
+| Add a card | Save the author, owner, visibility, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
 | Change question, answer, grading type or criteria on an existing card | Offer no field and ignore submitted values | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change LLM guidance, tags or deprecated flag | Save | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
 | Change the author of an existing card | Show it read-only and ignore the submitted value | ✓ | `author_of_an_existing_card_cannot_be_changed` |
-| Change the owner of an existing card | Save, move access to a deprecated card from the old owner to the new one, and keep the author | ✓ | `changing_the_owner_moves_access_to_a_deprecated_card` |
+| Change the owner of a published card | Save, move access to a deprecated card from the old owner to the new one, and keep the author | ✓ | `changing_the_owner_moves_access_to_a_deprecated_card` |
+| Change the owner of a private card | Show it read-only and ignore the submitted value | ✓ | `owner_of_a_private_card_cannot_be_changed` |
+| Filter the card list by owner, visibility or deprecated flag | List only matching cards | ✓ | `cards_can_be_filtered_by_owner_visibility_and_deprecation` |
 | Admin lists or opens another user's private card | Show it | ✓ | `admin_shows_other_users_private_cards` |
 | Open a card and submit co-authors | Show them read-only and ignore submitted values | ✓ | `co_authors_are_shown_but_cannot_be_changed` |
 | Open a card and submit a visibility, parent card or previous revision | Show all three read-only and ignore submitted values | ✓ | `visibility_and_origin_are_shown_but_cannot_be_changed` |
@@ -155,7 +162,8 @@ References are in `CardDataIntegrityTests` unless another class is given.
 | Delete a card with co-authors | Remove the credit and keep the users | ✓ | `deleting_a_card_keeps_its_co_authors` |
 | Record the same co-author on a card twice | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Migrate cards created before owners were added | Make the author the owner, and keep the card's decks | ✓ | `CardOwnershipMigrationTests.existing_cards_are_owned_by_their_author` |
-| Create a card without giving a visibility | Publish by default | ✓ | `new_cards_are_published` |
+| Create a card without giving a visibility | Make it private | ✓ | `new_cards_are_private` |
+| Save an existing card with a different visibility | Raise an error and keep the saved value | ✓ | `visibility_cannot_change_after_creation` |
 | Create a card | Start with no parent card or previous revision | ✓ | `new_cards_have_no_origin_or_history` |
 | Private copy with a parent card and a later revision | Reach both from the published card, and the later revision from the earlier one | ✓ | `private_copy_keeps_its_parent_and_revision_links` |
 | Deprecate a published card | Leave its private copies unchanged | ✓ | `deprecating_a_published_card_leaves_its_copies_unchanged` |

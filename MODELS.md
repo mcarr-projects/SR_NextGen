@@ -152,18 +152,19 @@ as card 200, then edits it once:
 | 200 | private | 100 | | Yes |
 | 201 | private | 100 | 200 | No |
 
-No page creates private cards, copies or revisions yet. These fields establish
-the data model for the planned import and edit features.
+No page creates copies or revisions yet. These fields establish the data model
+for the planned import and edit features.
 
 **A card's history is a single line.** `previous_revision` is unique, so two
 edits cannot both replace the same card. Restoring old content is meant to add
 a new revision at the end of the line. There is no separate version table.
 Independent variations are copies, linked through `parent_card`.
 
-**Origin and history are fixed at creation.** `Card.save()` raises an error if an
-existing card's author, `parent_card` or `previous_revision` has changed, so
-history cannot be rearranged. `QuerySet.update()` and `bulk_update()` skip this
-check, so do not use them on those fields.
+**Visibility, origin and history are fixed at creation.** `Card.save()` raises
+an error if an existing card's author, visibility, `parent_card` or
+`previous_revision` has changed, so history cannot be rearranged.
+`QuerySet.update()` and `bulk_update()` skip this check, so do not use them on
+those fields.
 
 **Superseded and retired cards are told apart by their links.** Both have
 `is_deprecated` set. A superseded card has a `next_revision`. A retired card
@@ -206,17 +207,23 @@ code that adds them must skip the author.
 **Card visibility is enforced separately from deck visibility.**
 `Card.objects.visible_to(user)` returns published cards plus the user's own.
 Use it for every query behind a normal page. Staff get no exception for other
-users' private cards, which they can reach only through the admin. New cards
-still default to `published`, and the admin shows visibility read-only. Cards
-that existed before the field was added are published because everyone could
-already see them.
+users' private cards, which they can reach only through the admin.
 
-**Admins can reassign a card's owner.** This is kept for security and testing,
-such as withdrawing a card with problematic content instead of deleting it, to
-test or train automated detection. A deprecated published card is visible only
-to its owner and staff, so changing its owner also hides it from the previous
-one. The author stays the same. Being an author or co-author gives no access to
-a card.
+**Cards are private unless staff publish them.** Users are meant to study only
+their own private cards. Published cards are source material to import. New
+cards default to `private`, and only staff can choose `published`, when they
+create the card. Visibility never changes afterwards, because making a
+published card private would break the copies that name it as their parent.
+Content moves between the two only by being copied. Cards that existed before
+the field was added are published because everyone could already see them.
+
+**Admins can reassign a published card's owner.** This is kept for security and
+testing, such as withdrawing a card with problematic content instead of
+deleting it, to test or train automated detection. A deprecated published card
+is visible only to its owner and staff, so changing its owner also hides it
+from the previous one. The author stays the same. The admin refuses to change a
+private card's owner, because the card would stay in the previous owner's
+decks. Being an author or co-author gives no access to a card.
 
 #### Tag
 

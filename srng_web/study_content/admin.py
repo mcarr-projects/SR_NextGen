@@ -8,26 +8,38 @@ class TagAdmin(admin.ModelAdmin):
 
 @admin.register(Card)
 class CardAdmin(admin.ModelAdmin):
-    list_display = ('id', 'question', 'author', 'owner', 'length', 'grading_type', 'is_deprecated')
-    list_filter = ('length', 'grading_type', 'is_deprecated')
+    list_display = (
+        'id', 'question', 'author', 'owner', 'visibility', 'length', 'grading_type',
+        'is_deprecated',
+    )
+    list_filter = (
+        'visibility', 'is_deprecated', 'length', 'grading_type',
+        ('owner', admin.RelatedOnlyFieldListFilter),
+    )
     search_fields = ('question', 'answer')
-    # Visibility stays read-only until staff can choose it for a new card.
     readonly_fields = (
-        'co_authors', 'visibility', 'parent_card', 'previous_revision',
-        'created_at', 'updated_at',
+        'co_authors', 'parent_card', 'previous_revision', 'created_at', 'updated_at',
     )
     autocomplete_fields = ('tags',)
 
     # These can only be set when a card is created. Editing the content would
     # contaminate completed and scheduled reviews, and the author is a permanent
-    # record of who wrote the card.
-    locked_fields = ('author', 'question', 'answer', 'grading_type', 'grading_criteria')
+    # record of who wrote the card. Changing visibility would expose a private
+    # card or break the copies of a published one.
+    locked_fields = (
+        'author', 'visibility', 'question', 'answer', 'grading_type',
+        'grading_criteria',
+    )
 
     def get_readonly_fields(self, request, obj=None):
         readonly_fields = super().get_readonly_fields(request, obj)
         if obj is None:
             return readonly_fields
-        return (*readonly_fields, *self.locked_fields)
+        readonly_fields = (*readonly_fields, *self.locked_fields)
+        # A new owner would leave the card in the previous owner's decks.
+        if obj.visibility == Card.Visibility.PRIVATE:
+            readonly_fields += ('owner',)
+        return readonly_fields
 
 
 class DeckCardInline(admin.TabularInline):
@@ -39,7 +51,7 @@ class DeckCardInline(admin.TabularInline):
 @admin.register(Deck)
 class DeckAdmin(admin.ModelAdmin):
     list_display = ('id', 'name', 'owner', 'visibility')
-    list_filter = ('visibility',)
+    list_filter = ('visibility', ('owner', admin.RelatedOnlyFieldListFilter))
     search_fields = ('name', 'owner__email')
     readonly_fields = ('source_deck', 'created_at', 'updated_at')
     inlines = (DeckCardInline,)

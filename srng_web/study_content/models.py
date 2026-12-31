@@ -145,10 +145,11 @@ class Card(models.Model):
         SCALED = "scaled", "Scaled"
 
     # Private cards are hidden from everyone but their owner, outside the admin.
+    # Set at creation. A card moves between the two only by being copied.
     visibility = models.CharField(
         max_length=9,
         choices=Visibility,
-        default=Visibility.PUBLISHED,
+        default=Visibility.PRIVATE,
     )
     # The published card this private card was imported from.
     parent_card = models.ForeignKey(
@@ -260,8 +261,11 @@ class Card(models.Model):
             return user.is_staff
         return self.owner_id == user.pk
 
-    # Who wrote a card, where it came from and what it replaced never change.
-    FIXED_FIELDS = ('author_id', 'parent_card_id', 'previous_revision_id')
+    # Who wrote a card, whether it is published, where it came from and what it
+    # replaced never change.
+    FIXED_FIELDS = (
+        'author_id', 'visibility', 'parent_card_id', 'previous_revision_id',
+    )
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
