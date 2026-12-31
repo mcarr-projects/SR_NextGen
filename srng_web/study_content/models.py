@@ -28,13 +28,13 @@ class TagQuerySet(models.QuerySet):
             name_lower=Lower(Value(name, output_field=models.CharField()))
         )
 
-    def visible_to(self, user):
-        """Tags on at least one card the user can see.
+    def used_on(self, cards):
+        """Tags on at least one of ``cards``.
 
-        Any other tag is hidden, because its name could reveal something about
-        another user's private cards.
+        Pass only cards the user can see, because a tag's name could reveal
+        something about another user's private cards.
         """
-        return self.filter(cards__in=Card.objects.visible_to(user)).distinct()
+        return self.filter(cards__in=cards).distinct()
 
 
 class TagManager(models.Manager.from_queryset(TagQuerySet)):

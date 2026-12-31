@@ -16,6 +16,7 @@ class CardCreationTests(TestCase):
         self.staff = User.objects.create(email="staff@example.com", is_staff=True)
         self.client.force_login(self.author)
         self.url = reverse("study_content:add_card")
+        self.published_url = reverse("study_content:add_published_card")
         self.data = {
             "question": "What is the capital of Japan?",
             "answer": "Tokyo",
@@ -25,18 +26,21 @@ class CardCreationTests(TestCase):
 
     def test_anonymous_visitor_is_redirected_to_login(self):
         self.client.logout()
-        login_url = f"{reverse('login')}?next={self.url}"
-        self.assertRedirects(self.client.get(self.url), login_url)
-        self.assertRedirects(self.client.post(self.url, self.data), login_url)
-        self.assertFalse(Card.objects.exists())
+        for url in (self.url, self.published_url):
+            with self.subTest(url=url):
+                login_url = f"{reverse('login')}?next={url}"
+                self.assertRedirects(self.client.get(url), login_url)
+                self.assertRedirects(self.client.post(url, self.data), login_url)
+                self.assertFalse(Card.objects.exists())
 
     def test_signed_in_user_can_save_a_card(self):
-        for user, extra in ((self.author, {}), (self.staff, {"visibility": "private"})):
+        for user in (self.author, self.staff):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
-                response = self.client.post(
-                    self.url, {**self.data, **extra}, follow=True,
+                self.assertContains(
+                    self.client.get(self.url), "Your cards are private.",
                 )
+                response = self.client.post(self.url, self.data, follow=True)
                 self.assertRedirects(response, self.url)
                 self.assertContains(response, "Card Created")
                 card = Card.objects.get(author=user, owner=user)
@@ -47,31 +51,37 @@ class CardCreationTests(TestCase):
                 self.assertFalse(card.is_deprecated)
                 self.assertEqual(card.visibility, "private")
 
-    def test_staff_can_publish_a_new_card(self):
+    def test_staff_can_add_a_published_card(self):
         self.client.force_login(self.staff)
-        response = self.client.get(self.url)
-        self.assertEqual(response.context["form"]["visibility"].value(), "private")
-        self.assertContains(response, 'name="visibility"')
-        self.client.post(self.url, {**self.data, "visibility": "published"})
+        self.assertContains(
+            self.client.get(self.published_url), "This card will be published.",
+        )
+        response = self.client.post(
+            self.published_url, {**self.data, "tag_names": "History"}, follow=True,
+        )
+        self.assertRedirects(response, self.published_url)
+        self.assertContains(response, "Card Created")
         card = Card.objects.get()
         self.assertEqual(
             (card.visibility, card.author, card.owner), ("published", self.staff, None),
         )
+        self.assertEqual(card.tags.get().name, "History")
 
-    def test_staff_must_choose_a_valid_visibility(self):
+    def test_non_staff_users_cannot_add_a_published_card(self):
+        self.assertEqual(self.client.get(self.published_url).status_code, 403)
+        response = self.client.post(self.published_url, self.data)
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Card.objects.exists())
+
+    def test_submitted_visibility_is_ignored(self):
         self.client.force_login(self.staff)
-        for extra in ({}, {"visibility": ""}, {"visibility": "secret"}):
-            with self.subTest(extra=extra):
-                response = self.client.post(self.url, {**self.data, **extra})
-                self.assertEqual(list(response.context["form"].errors), ["visibility"])
-                self.assertFalse(Card.objects.exists())
-
-    def test_non_staff_users_cannot_publish_a_card(self):
-        response = self.client.get(self.url)
-        self.assertNotContains(response, 'name="visibility"')
-        self.assertContains(response, "Your cards are private.")
-        self.client.post(self.url, {**self.data, "visibility": "published"})
-        self.assertEqual(Card.objects.get().visibility, "private")
+        for url, sent, saved in (
+            (self.url, "published", "private"),
+            (self.published_url, "private", "published"),
+        ):
+            with self.subTest(url=url):
+                self.client.post(url, {**self.data, "visibility": sent})
+                self.assertEqual(Card.objects.latest("pk").visibility, saved)
 
     def test_all_fields_are_saved_without_surrounding_whitespace(self):
         self.client.post(self.url, {
@@ -154,18 +164,24 @@ class CardCreationTests(TestCase):
 class CardBrowserTests(TestCase):
     def setUp(self):
         User = get_user_model()
+        self.owner = User.objects.create(email="owner@example.com")
+        # Wrote cards but owns none.
         self.author = User.objects.create(email="author@example.com")
         self.other = User.objects.create(email="other@example.com")
         self.staff = User.objects.create(email="staff@example.com", is_staff=True)
         self.first = self.make_card("First question")
         self.second = self.make_card("Second question", author=self.other)
         self.url = reverse("study_content:card_browse")
-        self.client.force_login(self.author)
+        self.published_url = reverse("study_content:published_cards")
+        self.client.force_login(self.owner)
 
     def make_card(self, question, **kwargs):
+        """A private card, or a published one with no owner."""
+        published = kwargs.get("visibility") == "published"
         return Card.objects.create(**{
-            "author": self.author, "question": question, "answer": "A",
-            "grading_type": "binary", "visibility": "published", **kwargs,
+            "author": self.author, "owner": None if published else self.owner,
+            "question": question, "answer": "A", "grading_type": "binary",
+            "visibility": "private", **kwargs,
         })
 
     def browse(self, *tags):
@@ -173,61 +189,74 @@ class CardBrowserTests(TestCase):
 
     def test_anonymous_visitor_is_redirected_to_login(self):
         self.client.logout()
-        self.assertRedirects(
-            self.client.get(self.url), f"{reverse('login')}?next={self.url}",
-        )
-
-    def test_navigation_links_to_card_pages(self):
-        response = self.client.get(reverse("home"))
-        self.assertContains(response, self.url)
-        self.assertContains(response, reverse("study_content:add_card"))
-
-    def test_everyone_sees_every_authors_published_cards_oldest_first(self):
-        for user in (self.staff, self.author, self.other):
-            with self.subTest(user=user.email):
-                self.client.force_login(user)
-                self.assertEqual(
-                    list(self.browse().context["cards"]), [self.first, self.second],
+        for url in (self.url, self.published_url):
+            with self.subTest(url=url):
+                self.assertRedirects(
+                    self.client.get(url), f"{reverse('login')}?next={url}",
                 )
 
-    def test_private_cards_are_shown_only_to_their_owner(self):
-        shown = [self.first, self.second]
-        private = [
-            self.make_card(
-                f"Secret question {n}", visibility="private", owner=self.other,
-                is_deprecated=is_deprecated,
-            ) for n, is_deprecated in enumerate((False, True))
-        ]
-        # self.author wrote both private cards but doesn't own them.
+    def test_navigation_and_pages_link_to_card_pages(self):
+        for user, shows_published in ((self.owner, False), (self.staff, True)):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                response = self.client.get(reverse("home"))
+                self.assertContains(response, self.url)
+                self.assertEqual(
+                    self.published_url in response.content.decode(), shows_published,
+                )
+        for url, name in (
+            (self.url, "add_card"), (self.published_url, "add_published_card"),
+        ):
+            with self.subTest(url=url):
+                self.assertContains(
+                    self.client.get(url), f'href="{reverse(f"study_content:{name}")}"',
+                )
+
+    def test_your_cards_shows_only_the_users_own_private_cards(self):
+        retired = self.make_card("Retired question", is_deprecated=True)
+        staff_card = self.make_card("Staff question", owner=self.staff)
+        self.make_card("Published question", visibility="published", author=self.owner)
         for user, expected in (
-            (self.other, shown + private), (self.staff, shown), (self.author, shown),
+            (self.owner, [self.first, self.second, retired]),
+            (self.staff, [staff_card]), (self.author, []),
         ):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
                 response = self.client.get(self.url, {"show_deprecated": "1"})
                 self.assertEqual(list(response.context["cards"]), expected)
-                self.assertEqual(
-                    "Secret question" in response.content.decode(), user == self.other,
-                )
 
-    def test_deprecated_published_cards_are_shown_only_to_staff(self):
-        withdrawn = self.make_card("Withdrawn", is_deprecated=True)
-        for user, visible in (
-            (self.staff, True), (self.author, False), (self.other, False),
-        ):
-            with self.subTest(user=user.email):
-                self.client.force_login(user)
-                response = self.client.get(self.url, {"show_deprecated": "1"})
-                self.assertEqual(withdrawn in response.context["cards"], visible)
+    def test_published_cards_shows_staff_every_published_card(self):
+        self.client.force_login(self.staff)
+        self.make_card("Staff question", owner=self.staff)
+        first = self.make_card("First published", visibility="published")
+        second = self.make_card(
+            "Second published", visibility="published", author=self.other,
+        )
+        retired = self.make_card(
+            "Retired", visibility="published", is_deprecated=True,
+        )
+        response = self.client.get(self.published_url)
+        self.assertEqual(list(response.context["cards"]), [first, second])
+        self.assertContains(response, "Visibility: Published")
+        response = self.client.get(self.published_url, {"show_deprecated": "1"})
+        self.assertEqual(list(response.context["cards"]), [first, second, retired])
+
+    def test_non_staff_users_cannot_open_published_cards(self):
+        self.make_card("Published question", visibility="published")
+        response = self.client.get(self.published_url)
+        self.assertEqual(response.status_code, 403)
 
     def test_author_emails_are_not_shown(self):
-        for user in (self.staff, self.author, self.other):
-            with self.subTest(user=user.email):
+        self.make_card("Published question", visibility="published")
+        for user, url, question in (
+            (self.owner, self.url, "First question"),
+            (self.staff, self.published_url, "Published question"),
+        ):
+            with self.subTest(url=url):
                 self.client.force_login(user)
-                response = self.browse()
-                self.assertContains(response, "First question")
+                response = self.client.get(url)
+                self.assertContains(response, question)
                 self.assertNotContains(response, self.author.email)
-                self.assertNotContains(response, self.other.email)
 
     def test_page_includes_each_cards_details(self):
         card = self.make_card(
@@ -243,7 +272,7 @@ class CardBrowserTests(TestCase):
         for text in (
             "Detailed question", "Detailed answer", "Medium", "Scaled",
             "Detailed criteria", "Detailed info", "History", f"ID: {card.pk}",
-            "Visibility: Published",
+            "Visibility: Private",
         ):
             with self.subTest(text=text):
                 self.assertIn(text, details)
@@ -296,24 +325,44 @@ class CardBrowserTests(TestCase):
             ["Art", "History", "Japan"],
         )
 
-    def test_tags_used_only_on_hidden_cards_are_not_revealed(self):
-        private = self.make_card(
-            "Secret question", visibility="private", owner=self.other,
-        )
-        private.tags.add(Tag.objects.create(name="SECRET"))
-        Tag.objects.create(name="Unused")
-        for user, choices, selected, cards in (
-            (self.other, ["SECRET"], "SECRET", [private]),
-            # The typed spelling, as for a tag that doesn't exist.
-            (self.staff, [], "Secret", []),
-            (self.author, [], "Secret", []),
+    def test_tag_choices_come_only_from_the_cards_on_the_page(self):
+        for name, kwargs in (
+            ("MINE", {}), ("RETIRED", {"is_deprecated": True}),
+            ("STAFF", {"owner": self.staff}), ("PUBLISHED", {"visibility": "published"}),
         ):
-            with self.subTest(user=user.email):
+            self.make_card(name, **kwargs).tags.add(Tag.objects.create(name=name))
+        Tag.objects.create(name="Unused")
+        self.make_card("Withdrawn", visibility="published", is_deprecated=True).tags.add(
+            Tag.objects.create(name="WITHDRAWN"),
+        )
+        for user, url, extra, choices in (
+            (self.owner, self.url, {}, ["MINE"]),
+            (self.owner, self.url, {"show_deprecated": "1"}, ["MINE", "RETIRED"]),
+            (self.staff, self.url, {}, ["STAFF"]),
+            (self.staff, self.published_url, {}, ["PUBLISHED"]),
+            (self.staff, self.published_url, {"show_deprecated": "1"},
+             ["PUBLISHED", "WITHDRAWN"]),
+        ):
+            with self.subTest(user=user.email, url=url, extra=extra):
                 self.client.force_login(user)
-                response = self.browse("secret")
+                response = self.client.get(url, extra)
                 self.assertEqual(
                     [tag.name for tag in response.context["tags"]], choices,
                 )
+
+    def test_requesting_a_tag_from_another_page_does_not_reveal_it(self):
+        private = self.make_card("Secret question")
+        private.tags.add(Tag.objects.create(name="SECRET"))
+        for user, url, selected, cards in (
+            (self.owner, self.url, "SECRET", [private]),
+            # The typed spelling, as for a tag that doesn't exist.
+            (self.staff, self.url, "Secret", []),
+            (self.staff, self.published_url, "Secret", []),
+            (self.author, self.url, "Secret", []),
+        ):
+            with self.subTest(user=user.email, url=url):
+                self.client.force_login(user)
+                response = self.client.get(url, {"tag": "secret"})
                 self.assertEqual(response.context["selected_tags"], [selected])
                 self.assertEqual(list(response.context["cards"]), cards)
 
@@ -329,6 +378,7 @@ class CardDeprecationTests(TestCase):
         self.card = self.make_card("Old question")
         self.url = reverse("study_content:deprecate_card", args=[self.card.pk])
         self.browse_url = reverse("study_content:card_browse")
+        self.published_url = reverse("study_content:published_cards")
         self.client.force_login(self.owner)
 
     def make_card(self, question, **kwargs):
@@ -364,6 +414,7 @@ class CardDeprecationTests(TestCase):
         response = self.client.get(self.url)
         self.assertContains(response, "Old question")
         self.assertContains(response, "Deprecate this card?")
+        self.assertContains(response, f'href="{self.browse_url}">Back to cards')
         self.assertContains(
             response, '<button type="submit">Deprecate Card</button>', html=True,
         )
@@ -410,9 +461,11 @@ class CardDeprecationTests(TestCase):
     def test_staff_can_deprecate_another_users_published_card(self):
         self.publish()
         self.client.force_login(self.staff)
-        self.assertContains(self.client.get(self.browse_url), self.url)
-        self.assertContains(self.client.get(self.url), "Old question")
-        self.assertRedirects(self.client.post(self.url), self.browse_url)
+        self.assertContains(self.client.get(self.published_url), self.url)
+        response = self.client.get(self.url)
+        self.assertContains(response, "Old question")
+        self.assertContains(response, f'href="{self.published_url}">Back to cards')
+        self.assertRedirects(self.client.post(self.url), self.published_url)
         self.assert_deprecated(True)
 
     def test_non_staff_users_cannot_deprecate_a_published_card(self):
@@ -466,26 +519,20 @@ class CardDeprecationTests(TestCase):
         )
         self.assertEqual(list(response.context["cards"]), [old])
 
-    def test_link_is_shown_only_to_users_who_can_deprecate_the_card(self):
+    def test_link_is_shown_to_the_owner(self):
         self.assertContains(self.client.get(self.browse_url), self.url)
-        self.publish()
-        for user in (self.other, self.author):
-            with self.subTest(user=user.email):
-                self.client.force_login(user)
-                response = self.client.get(self.browse_url)
-                self.assertContains(response, "Old question")
-                self.assertNotContains(response, self.url)
 
     def test_link_is_hidden_on_deprecated_cards(self):
-        for user, visibility, owner in (
-            (self.owner, "private", self.owner), (self.staff, "published", None),
+        for user, url, visibility, owner in (
+            (self.owner, self.browse_url, "private", self.owner),
+            (self.staff, self.published_url, "published", None),
         ):
             with self.subTest(user=user.email):
                 Card.objects.update(
                     visibility=visibility, owner=owner, is_deprecated=True,
                 )
                 self.client.force_login(user)
-                response = self.client.get(self.browse_url, {"show_deprecated": "1"})
+                response = self.client.get(url, {"show_deprecated": "1"})
                 self.assertContains(response, "Old question")
                 self.assertNotContains(response, self.url)
 

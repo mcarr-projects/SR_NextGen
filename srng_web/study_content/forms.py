@@ -18,25 +18,13 @@ class CardCreationForm(forms.ModelForm):
             'grading_type',
             'grading_criteria',
             'llm_grading_info',
-            'visibility',
         )
-        help_texts = {
-            'visibility': 'Everyone can see a published card. '
-                          'This cannot be changed after the card is created.',
-        }
         widgets = {
             'question': forms.Textarea(attrs={'rows': 4}),
             'answer': forms.Textarea(attrs={'rows': 6}),
             'grading_criteria': forms.Textarea(attrs={'rows': 4}),
             'llm_grading_info': forms.Textarea(attrs={'rows': 4}),
         }
-
-    def __init__(self, *args, user, **kwargs):
-        super().__init__(*args, **kwargs)
-        # Only staff can publish. Without the field, a submitted value is
-        # ignored and the card keeps the private default.
-        if not user.is_staff:
-            del self.fields['visibility']
 
     def clean_tag_names(self):
         try:
