@@ -12,8 +12,8 @@ from study_content.models import Card, Tag, TagManager, TagQuerySet, normalize_t
 
 class TagNormalizationTests(TestCase):
     def setUp(self):
-        self.owner = get_user_model().objects.create(email="owner@example.com")
-        self.client.force_login(self.owner)
+        self.author = get_user_model().objects.create(email="author@example.com")
+        self.client.force_login(self.author)
         self.url = reverse("study_content:add_card")
 
     def post_card(self, tag_names):
@@ -164,7 +164,7 @@ class MergeDuplicateTagsMigrationTests(TransactionTestCase):
         Card = old_apps.get_model("study_content", "Card")
 
         # accounts stays fully migrated, so use the current User model.
-        owner = get_user_model().objects.create(email="owner@example.com")
+        author = get_user_model().objects.create(email="author@example.com")
         self.python_lower = Tag.objects.create(name="python")
         python_title = Tag.objects.create(name="Python")
         python_spaced = Tag.objects.create(name=" python ")
@@ -173,7 +173,7 @@ class MergeDuplicateTagsMigrationTests(TransactionTestCase):
 
         def make_card(question, tags):
             card = Card.objects.create(
-                author_id=owner.pk, question=question, answer="A", grading_type="binary",
+                author_id=author.pk, question=question, answer="A", grading_type="binary",
             )
             card.tags.set(tags)
             return card

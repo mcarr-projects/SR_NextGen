@@ -8,25 +8,26 @@ the `test_` prefix.
 
 ## Access
 
-Owner and Other are non-staff. Check each write by direct POST.
+Owner and Other are non-staff. Other includes a card's author when someone else
+owns it. Check each write by direct POST.
 
 | Action | Staff | Owner | Other | Anonymous |
 | --- | --- | --- | --- | --- |
-| Browse every owner's cards | Allow ✓ B | Allow ✓ B | Allow ✓ B | Login ✓ BA |
-| See owners' emails in the browser | Hidden ✓ E | Hidden ✓ E | Hidden ✓ E | — |
+| Browse every author's cards | Allow ✓ B | Allow ✓ B | Allow ✓ B | Login ✓ BA |
+| See authors' emails in the browser | Hidden ✓ E | Hidden ✓ E | Hidden ✓ E | — |
 | See the Deprecate link on an active card | Show ✓ S | Show ✓ L | Hidden ✓ L | — |
 | Open the deprecation page | Allow ✓ S | Allow ✓ G | 403 ✓ R | Login ✓ DA |
 | Deprecate a card | Allow ✓ S | Allow ✓ D | 403 ✓ R | Login ✓ DA |
 
 **Login** redirects to the login page with a return URL and changes nothing.
 
-- **B** `CardBrowserTests.everyone_sees_every_owners_cards_oldest_first`
+- **B** `CardBrowserTests.everyone_sees_every_authors_cards_oldest_first`
 - **BA** `CardBrowserTests.anonymous_visitor_is_redirected_to_login`
-- **E** `CardBrowserTests.owner_emails_are_not_shown`
+- **E** `CardBrowserTests.author_emails_are_not_shown`
 - **S** `CardDeprecationTests.staff_can_deprecate_another_users_card`
 - **L** `CardDeprecationTests.link_is_hidden_from_other_users_and_on_deprecated_cards`
 - **G** `CardDeprecationTests.get_asks_for_confirmation_without_deprecating`
-- **R** `CardDeprecationTests.other_non_staff_user_is_refused`
+- **R** `CardDeprecationTests.other_non_staff_users_are_refused`
 - **D** `CardDeprecationTests.owner_can_deprecate_and_card_is_kept`
 - **DA** `CardDeprecationTests.anonymous_visitor_is_redirected_to_login`
 
@@ -37,13 +38,13 @@ References are in `CardCreationTests`.
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Anonymous GET or POST | Redirect to login and save nothing | ✓ | `anonymous_visitor_is_redirected_to_login` |
-| Staff or non-staff user submits a valid card | Save an active card, assign the creator and confirm | ✓ | `signed_in_user_can_save_a_card` |
+| Staff or non-staff user submits a valid card | Save an active card, make the creator its author and owner, and confirm | ✓ | `signed_in_user_can_save_a_card` |
 | Surrounding whitespace in text fields | Save the trimmed text | ✓ | `all_fields_are_saved_without_surrounding_whitespace` |
 | Omit criteria, LLM guidance and tags | Save empty strings and no tags | ✓ | `optional_fields_can_be_left_out` |
 | Omitted, blank or whitespace-only question or answer | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Omitted, blank or unrecognised length or grading type | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Form is rejected | Refill every valid field, including tags | ✓ | `rejected_card_keeps_what_was_typed` |
-| Request also sends an owner, deprecated flag, visibility, parent card or previous revision | Ignore them | ✓ | `undisplayed_fields_cannot_be_set_by_the_request` |
+| Request also sends an author, owner, deprecated flag, visibility, parent card or previous revision | Ignore them | ✓ | `undisplayed_fields_cannot_be_set_by_the_request` |
 
 ## Browsing
 
@@ -89,11 +90,12 @@ References are in `CardAdminTests`.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Add a card | Save the owner, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
+| Add a card | Save the author, owner, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
 | Change question, answer, grading type or criteria on an existing card | Offer no field and ignore submitted values | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change LLM guidance, tags or deprecated flag | Save | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
-| Change the owner of an existing card | Save, and move the right to deprecate from the old owner to the new one | ✓ | `changing_the_owner_moves_the_right_to_deprecate` |
+| Change the author of an existing card | Show it read-only and ignore the submitted value | ✓ | `author_of_an_existing_card_cannot_be_changed` |
+| Change the owner of an existing card | Save, move the right to deprecate from the old owner to the new one, and keep the author | ✓ | `changing_the_owner_moves_the_right_to_deprecate` |
 | Open a card and submit a visibility, parent card or previous revision | Show all three read-only and ignore submitted values | ✓ | `visibility_and_origin_are_shown_but_cannot_be_changed` |
 | Restore a deprecated card | Clear the flag | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Delete one card or a selection | Delete only those cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
@@ -133,21 +135,21 @@ References are in `CardDataIntegrityTests` unless another class is given.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Delete a user who owns a card | Block the deletion | ✓ | `card_owner_cannot_be_deleted` |
+| Delete a user who is a card's author or owner | Block the deletion | ✓ | `card_author_and_owner_cannot_be_deleted` |
+| Migrate cards created before owners were added | Make the author the owner, and keep the card's decks | ✓ | `CardOwnershipMigrationTests.existing_cards_are_owned_by_their_author` |
 | Create a card without giving a visibility | Publish by default | ✓ | `new_cards_are_published` |
 | Create a card | Start with no parent card or previous revision | ✓ | `new_cards_have_no_origin_or_history` |
 | Private copy with a parent card and a later revision | Reach both from the published card, and the later revision from the earlier one | ✓ | `private_copy_keeps_its_parent_and_revision_links` |
 | Deprecate a published card | Leave its private copies unchanged | ✓ | `deprecating_a_published_card_leaves_its_copies_unchanged` |
 | Delete a published card that has private copies | Block the deletion | ✓ | `published_card_with_copies_cannot_be_deleted` |
 | Delete a card that has been replaced | Block the deletion unless its replacement is already gone or deleted with it | ✓ | `revisions_can_only_be_deleted_newest_first_or_together` |
+| Migrate cards created before visibility existed | Mark them published | ✓ | `CardOwnershipMigrationTests.existing_cards_are_published` |
 | Delete a tag | Keep its cards | ✓ | `deleting_a_tag_keeps_its_cards` |
 | Write an unrecognised length or grading type | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write an unrecognised visibility | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write a published card with a parent card | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write a card as its own previous revision | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write a second replacement for one card | Database rejects it | ✓ | `database_rejects_invalid_rows` |
-| Migrate cards created before visibility existed | Mark them published | ✓ | `CardOwnershipMigrationTests.existing_cards_are_published` |
-| Migrate cards created before the author field became the owner | Keep their owner and decks | ✓ | `CardOwnershipMigrationTests.existing_cards_keep_their_owner_and_decks` |
 | Migrate cards and decks created before the links existed | Leave parent card, previous revision and source deck empty | ✓ | `CardOwnershipMigrationTests.existing_cards_and_decks_have_no_links` |
 | Write the same card and tag link twice | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write a case-insensitive duplicate tag | Database rejects it | ✓ | `test_tags.py`, `TagNormalizationTests.database_rejects_case_only_duplicates` |

@@ -18,6 +18,7 @@ class CardCreateView(LoginRequiredMixin, CreateView):
     success_url = reverse_lazy('study_content:add_card')
 
     def form_valid(self,form):
+        form.instance.author = self.request.user
         form.instance.owner = self.request.user
 
         with transaction.atomic():
