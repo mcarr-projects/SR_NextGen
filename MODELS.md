@@ -11,6 +11,9 @@ erDiagram
     Deck ||--o{ DeckCard : contains
     Card ||--o{ DeckCard : "appears in"
     Card }o--o{ Tag : "tagged with"
+    Card |o--o{ Card : "parent_card of"
+    Card |o--o| Card : "previous_revision of"
+    Deck |o--o{ Deck : "source_deck of"
 ```
 
 ## Reading the schema
@@ -18,7 +21,7 @@ erDiagram
 - Each line represents one table in PostgreSQL shorthand. Column order is for readability.
 - `PK` marks a primary key and `FK` a foreign key. Columns are `NOT NULL` unless marked `NULL`.
 - Each app lists its own join tables. Django's built-in tables appear only as foreign key targets.
-- `PROTECT` and `CASCADE` describe Django's behavior when deleting through the ORM.
+- `PROTECT`, `RESTRICT`, `CASCADE` and `SET_NULL` describe Django's behavior when deleting through the ORM.
   Defaults below are model defaults. Database constraints are listed separately.
 
 ## accounts
@@ -71,10 +74,10 @@ sign-up, sign-in and user administration rules.
 ### Schema
 
 ```sql
-study_content_card      (id BIGINT PK, owner_id BIGINT FK, visibility VARCHAR(9), question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_card      (id BIGINT PK, owner_id BIGINT FK, visibility VARCHAR(9), parent_card_id BIGINT FK NULL, previous_revision_id BIGINT FK UNIQUE NULL, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
 study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
 study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
-study_content_deck      (id BIGINT PK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_deck      (id BIGINT PK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), source_deck_id BIGINT FK NULL, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
 study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 ```
 
@@ -83,14 +86,19 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | Foreign key | References | Django deletion behavior |
 | --- | --- | --- |
 | `Card.owner_id` | `accounts.User.id` | `PROTECT` |
+| `Card.parent_card_id` | `Card.id` | `PROTECT` |
+| `Card.previous_revision_id` | `Card.id` | `RESTRICT` |
 | `Deck.owner_id` | `accounts.User.id` | `PROTECT` |
+| `Deck.source_deck_id` | `Deck.id` | `SET_NULL` |
 | `card_tags.card_id` | `Card.id` | `CASCADE` |
 | `card_tags.tag_id` | `Tag.id` | `CASCADE` |
 | `DeckCard.deck_id` | `Deck.id` | `CASCADE` |
 | `DeckCard.card_id` | `Card.id` | `CASCADE` |
 
 Django blocks deletion of a user who still owns a deck or a card
-(see [Deck](#deck) for the reason decks are protected).
+(see [Deck](#deck) for the reason decks are protected). It also blocks deletion
+of a published card that has private copies, and of a card that has been
+replaced unless its replacement is deleted with it.
 Deleting either end of a membership removes the join row and leaves the other
 end intact.
 
@@ -99,9 +107,13 @@ end intact.
 | `Card` | `CHECK (length IN ('short', 'medium', 'long'))` | Every card has a recognized length. |
 | `Card` | `CHECK (grading_type IN ('binary', 'scaled'))` | Every card has a grading method. |
 | `Card` | `CHECK (visibility IN ('published', 'private'))` | Every card has a recognized visibility. |
+| `Card` | `CHECK (visibility = 'private' OR parent_card_id IS NULL)` | Only a private card can have a parent card. |
+| `Card` | `CHECK (previous_revision_id IS NULL OR previous_revision_id <> id)` | A card cannot replace itself. |
+| `Card` | `UNIQUE (previous_revision_id)` | A card has at most one replacement. |
 | `Tag` | Unique index on `LOWER(name)` | Case variants refer to one global tag. |
 | `card_tags` | `UNIQUE (card_id, tag_id)` | A tag can appear once per card. |
 | `Deck` | `CHECK (visibility IN ('published', 'private'))` | Every deck has a recognized visibility. |
+| `Deck` | `CHECK (visibility = 'private' OR source_deck_id IS NULL)` | Only a private deck can have a source deck. |
 | `Deck` | Unique index on `(owner_id, LOWER(name))` | Different owners can reuse a name. |
 | `DeckCard` | `UNIQUE (deck_id, card_id)` | A card can appear once per deck. |
 
@@ -118,6 +130,36 @@ deprecate the old one.
 The admin makes those four fields read-only on existing cards. There is no
 application edit page. The database still accepts updates, so imports, scripts
 and future edit paths must preserve this rule themselves.
+
+**Where a card came from and what it replaced are separate facts.**
+`parent_card` names the published card a private card was imported from. It is
+meant to stay the same through later edits. `previous_revision` names the card
+that an edit replaced. Keeping the old card leaves past reviews attached to the
+exact content reviewed. For example, a user imports card 100 as card 200, then
+edits it once:
+
+| Card | Visibility | `parent_card` | `previous_revision` | Deprecated |
+| --- | --- | --- | --- | --- |
+| 100 | published | | | No |
+| 200 | private | 100 | | Yes |
+| 201 | private | 100 | 200 | No |
+
+No page creates private cards, copies or revisions yet. These fields establish
+the data model for the planned import and edit features.
+
+**A card's history is a single line.** `previous_revision` is unique, so two
+edits cannot both replace the same card. Restoring old content is meant to add
+a new revision at the end of the line. There is no separate version table.
+
+**Superseded and retired cards are told apart by their links.** Both have
+`is_deprecated` set. A superseded card has a `next_revision`. A retired card
+does not.
+
+**Some rules span rows and are left to application code.** A check constraint
+sees only one row. The database therefore accepts a parent card that is not
+published, a replacement whose owner, visibility or parent differs from its
+predecessor's, and an active card that has already been replaced. Code that
+sets these fields must prevent all three.
 
 **Grading criteria and LLM guidance serve different purposes.** The criteria
 define what earns credit. `llm_grading_info` can clarify how the grader should
@@ -167,6 +209,10 @@ browser under the usual filters.
 them. `PROTECT` blocks the deletion, whereas `CASCADE` would remove the
 decks along with their owner.
 
+**An imported deck outlives its source.** `source_deck` records which published
+deck a private deck was imported from. Deleting the source clears the field and
+leaves the private deck and its cards in place. Importing is not available yet.
+
 See the [deck management matrix](srng_web/test_matrices/study_content/decks.md)
 for who can create, view or change each kind of deck.
 
@@ -186,14 +232,12 @@ within a deck, could live on `DeckCard`. There is no position column today.
 
 The following proposals are still under discussion.
 
-- **Replacement.** How should a new card link to its predecessor? Which deck
-  memberships, if any, should move to the replacement?
+- **Editing.** An edit will create a replacement card and deprecate the old one.
+  The proposed behavior also moves the old card's deck memberships to the
+  replacement.
 - **Deck imports.** The proposed workflow gives the importing user a private
-  deck. The preferred direction is to copy its cards too, so the user can
-  customize them independently of the published originals. Whether to copy
-  every card and how to handle edits after reviews begin remain open. Per-owner
-  name uniqueness permits reuse of the published name if the importer has no
-  deck with that name.
+  deck with private copies of its cards. How to treat cards the user already
+  has a copy of, and a deck name already in use, remains open.
 - **Card privacy.** Hiding private cards from other users is planned. Staff and
   admins will need a way to view every card and deck. How that works is
   undecided. A private deck alone still leaves its cards visible in the card

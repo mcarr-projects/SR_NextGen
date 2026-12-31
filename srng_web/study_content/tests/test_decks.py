@@ -359,6 +359,17 @@ class DeckDataIntegrityTests(DeckTestCase):
         self.assertFalse(DeckCard.objects.exists())
         self.assertEqual(Deck.objects.count(), 2)
 
+    def test_deleting_a_source_deck_keeps_the_imported_deck(self):
+        imported = Deck.objects.create(
+            owner=self.other, name="Imported", visibility="private",
+            source_deck=self.deck,
+        )
+        imported.cards.add(self.card)
+        self.deck.delete()
+        imported.refresh_from_db()
+        self.assertIsNone(imported.source_deck)
+        self.assertEqual(imported.cards.get(), self.card)
+
     def test_deck_owner_cannot_be_deleted(self):
         with self.assertRaises(ProtectedError):
             self.owner.delete()
@@ -370,6 +381,8 @@ class DeckDataIntegrityTests(DeckTestCase):
                 owner=self.owner, name="GEOGRAPHY")),
             ("study_content_deck_valid_visibility", lambda: Deck.objects.create(
                 owner=self.owner, name="Biology", visibility="secret")),
+            ("study_content_deck_published_has_no_source", lambda: Deck.objects.create(
+                owner=self.owner, name="Biology", source_deck=self.deck)),
             ("study_content_deckcard_unique", lambda: DeckCard.objects.create(
                 deck=self.deck, card=self.card)),
         ):

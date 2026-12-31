@@ -96,7 +96,9 @@ These cover the deck constraints and relationships in
 | Clear the deprecated flag | Show it in both decks again | ✓ | `deprecating_and_restoring_a_card_affects_every_deck` |
 | Delete a deck | Remove its memberships and keep the cards | ✓ | `deleting_a_deck_keeps_its_cards` |
 | Delete a card | Remove its memberships and keep the decks | ✓ | `deleting_a_card_keeps_its_decks` |
+| Delete a deck that another deck was imported from | Keep the imported deck and its cards, and clear its source | ✓ | `deleting_a_source_deck_keeps_the_imported_deck` |
 | Delete a user who owns a deck | Block the deletion | ✓ | `deck_owner_cannot_be_deleted` |
 | Write a case-insensitive duplicate name for one owner, bypassing forms | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write an unrecognised visibility | Database rejects it | ✓ | `database_rejects_invalid_rows` |
+| Write a published deck with a source deck | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write the same membership twice | Database rejects it | ✓ | `database_rejects_invalid_rows` |

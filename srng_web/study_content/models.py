@@ -113,6 +113,26 @@ class Card(models.Model):
         choices=Visibility,
         default=Visibility.PUBLISHED,
     )
+    # The published card this private card was imported from.
+    parent_card = models.ForeignKey(
+        'self',
+        on_delete=models.PROTECT,
+        related_name='private_copies',
+        null=True,
+        blank=True,
+        editable=False,
+    )
+    # The card this one replaced. One-to-one, so a card has at most one
+    # replacement and its history is a single line. RESTRICT blocks deleting
+    # part of that history but allows deleting all of it together.
+    previous_revision = models.OneToOneField(
+        'self',
+        on_delete=models.RESTRICT,
+        related_name='next_revision',
+        null=True,
+        blank=True,
+        editable=False,
+    )
     question = models.TextField()
     answer = models.TextField()
     length = models.CharField(
@@ -153,6 +173,20 @@ class Card(models.Model):
             models.CheckConstraint(
                 condition=models.Q(visibility__in=['published', 'private']),
                 name='study_content_card_valid_visibility',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(visibility='private')
+                    | models.Q(parent_card__isnull=True)
+                ),
+                name='study_content_card_published_has_no_parent',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(previous_revision__isnull=True)
+                    | ~models.Q(previous_revision=models.F('id'))
+                ),
+                name='study_content_card_not_own_revision',
             ),
         ]
 
@@ -213,6 +247,15 @@ class Deck(models.Model):
         choices=Visibility,
         default=Visibility.PUBLISHED,
     )
+    # The published deck this private deck was imported from.
+    source_deck = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        related_name='imported_decks',
+        null=True,
+        blank=True,
+        editable=False,
+    )
     cards = models.ManyToManyField(
         Card,
         through='DeckCard',
@@ -229,6 +272,13 @@ class Deck(models.Model):
             models.CheckConstraint(
                 condition=models.Q(visibility__in=['published', 'private']),
                 name='study_content_deck_valid_visibility',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(visibility='private')
+                    | models.Q(source_deck__isnull=True)
+                ),
+                name='study_content_deck_published_has_no_source',
             ),
             models.UniqueConstraint(
                 'owner',
