@@ -58,8 +58,8 @@ from the Access table is given.
 | Same missing or unknown action | Leave name and membership unchanged | ✓ | `missing_or_unknown_action_is_rejected` |
 | Markup in deck name | Display it literally on list and detail | ✓ | `html_like_text_is_escaped` |
 | Markup in card question | Display it literally in both editor lists and the read-only list | ✓ | `html_like_text_is_escaped` |
-| Admin adds a deck | Save the chosen author and owner | ✓ | `admin_can_set_a_decks_author_only_when_adding_it` |
-| Admin changes the author of an existing deck | Show it read-only and ignore the submitted value | ✓ | `admin_can_set_a_decks_author_only_when_adding_it` |
+| Admin adds a deck | Save the chosen author and owner | ✓ | `admin_can_set_and_change_a_decks_author` |
+| Admin changes the author of an existing deck | Save the new author and keep the owner | ✓ | `admin_can_set_and_change_a_decks_author` |
 | Admin filters the deck list by owner | List only that owner's decks | ✓ | `admin_can_filter_decks_by_owner` |
 | Admin opens deck and submits duplicate name for same owner | Show deck, then report case-insensitive duplicate | ✓ | `admin_can_view_a_deck_and_reports_duplicate_names` |
 
@@ -114,7 +114,7 @@ These cover the deck constraints and relationships in
 | Delete a card | Remove its memberships and keep the decks | ✓ | `deleting_a_card_keeps_its_decks` |
 | Delete a deck that another deck was imported from | Keep the imported deck and its cards, and clear its source | ✓ | `deleting_a_source_deck_keeps_the_imported_deck` |
 | Delete a user who made or owns a deck | Block the deletion | ✓ | `deck_author_and_owner_cannot_be_deleted` |
-| Save an existing deck with a different author | Raise an error and keep the saved author | ✓ | `deck_author_cannot_change_after_creation` |
+| Save an existing deck with a different author outside the admin | Raise an error and keep the saved author | ✓ | `deck_author_cannot_change_outside_the_admin` |
 | Migrate decks created before authors were added | Make the owner the author | ✓ | `test_cards.py`, `CardOwnershipMigrationTests.existing_decks_are_authored_by_their_owner` |
 | Write a case-insensitive duplicate name for one owner, bypassing forms | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write an unrecognised visibility | Database rejects it | ✓ | `database_rejects_invalid_rows` |
