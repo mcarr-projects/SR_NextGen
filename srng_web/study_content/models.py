@@ -100,6 +100,11 @@ class Card(models.Model):
         on_delete=models.PROTECT,
         related_name='cards',
     )
+
+    class Visibility(models.TextChoices):
+        PUBLISHED = 'published', 'Published'
+        PRIVATE = 'private', 'Private'
+
     class Length(models.TextChoices):
         SHORT = "short", "Short"
         MEDIUM = "medium", "Medium"
@@ -109,6 +114,12 @@ class Card(models.Model):
         BINARY = "binary", "Correct / Incorrect"
         SCALED = "scaled", "Scaled"
 
+    # Recorded but not enforced yet: every signed-in user still sees every card.
+    visibility = models.CharField(
+        max_length=9,
+        choices=Visibility,
+        default=Visibility.PUBLISHED,
+    )
     question = models.TextField()
     answer = models.TextField()
     length = models.CharField(
@@ -145,6 +156,10 @@ class Card(models.Model):
                     grading_type__in=["binary", "scaled"]
                 ),
                 name="study_content_card_valid_grading_type",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(visibility__in=['published', 'private']),
+                name='study_content_card_valid_visibility',
             ),
         ]
 

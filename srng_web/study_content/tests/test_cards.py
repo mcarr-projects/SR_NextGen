@@ -109,10 +109,12 @@ class CardCreationTests(TestCase):
         other = get_user_model().objects.create(email="other@example.com")
         self.client.post(self.url, {
             **self.data, "author": other.pk, "owner": other.pk, "is_deprecated": "on",
+            "visibility": "private",
         })
         card = Card.objects.get()
         self.assertEqual((card.author, card.owner), (self.author, self.author))
         self.assertFalse(card.is_deprecated)
+        self.assertEqual(card.visibility, "published")
 
 
 class CardBrowserTests(TestCase):
@@ -465,6 +467,20 @@ class CardAdminTests(TestCase):
         card.refresh_from_db()
         self.assertEqual(card.author, self.admin)
 
+    def test_visibility_is_shown_but_cannot_be_changed(self):
+        card = Card.objects.create(
+            author=self.admin, owner=self.admin, question="Q", answer="A",
+            grading_type="binary",
+        )
+        url = reverse("admin:study_content_card_change", args=[card.pk])
+        form = self.client.get(url).context["adminform"]
+        self.assertIn("visibility", form.readonly_fields)
+        self.assertNotIn("visibility", form.form.fields)
+        response = self.client.post(url, {**self.data, "visibility": "private"})
+        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
+        card.refresh_from_db()
+        self.assertEqual(card.visibility, "published")
+
     def test_changing_the_owner_moves_the_right_to_deprecate(self):
         User = get_user_model()
         old = User.objects.create(email="old@example.com")
@@ -593,6 +609,9 @@ class CardDataIntegrityTests(TestCase):
         self.assertEqual(Card.objects.get(), self.card)
         self.assertFalse(self.card.tags.exists())
 
+    def test_new_cards_are_published(self):
+        self.assertEqual(self.card.visibility, "published")
+
     def test_database_rejects_invalid_rows(self):
         CardTag = Card.tags.through
         for constraint, create in (
@@ -602,6 +621,8 @@ class CardDataIntegrityTests(TestCase):
              lambda: self.make_card(grading_type="vibes")),
             ("study_content_card_tags_card_id_tag_id",
              lambda: CardTag.objects.create(card=self.card, tag=self.tag)),
+            ("study_content_card_valid_visibility",
+             lambda: self.make_card(visibility="secret")),
         ):
             with self.subTest(constraint=constraint):
                 with self.assertRaisesMessage(IntegrityError, constraint):
@@ -610,7 +631,7 @@ class CardDataIntegrityTests(TestCase):
 
 
 class CardOwnershipMigrationTests(TransactionTestCase):
-    """Cards that existed before owners were added."""
+    """Cards that existed before owners and visibility were added."""
 
     migrate_from = ("study_content", "0006_deck_visibility")
 
@@ -642,3 +663,6 @@ class CardOwnershipMigrationTests(TransactionTestCase):
         card = Card.objects.get()
         self.assertEqual((card.author, card.owner, card.question), (self.user, self.user, "Q"))
         self.assertEqual(card.decks.get().name, "Deck")
+
+    def test_existing_cards_are_published(self):
+        self.assertEqual(Card.objects.get().visibility, "published")

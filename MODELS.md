@@ -72,7 +72,7 @@ sign-up, sign-in and user administration rules.
 ### Schema
 
 ```sql
-study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK, visibility VARCHAR(9), question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
 study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
 study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
 study_content_deck      (id BIGINT PK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
@@ -100,6 +100,7 @@ end intact.
 | --- | --- | --- |
 | `Card` | `CHECK (length IN ('short', 'medium', 'long'))` | Every card has a recognized length. |
 | `Card` | `CHECK (grading_type IN ('binary', 'scaled'))` | Every card has a grading method. |
+| `Card` | `CHECK (visibility IN ('published', 'private'))` | Every card has a recognized visibility. |
 | `Tag` | Unique index on `LOWER(name)` | Case variants refer to one global tag. |
 | `card_tags` | `UNIQUE (card_id, tag_id)` | A tag can appear once per card. |
 | `Deck` | `CHECK (visibility IN ('published', 'private'))` | Every deck has a recognized visibility. |
@@ -139,9 +140,15 @@ both author and owner. Administrators adding a card in the admin choose each
 explicitly, and can choose different users. The admin makes the author
 read-only on existing cards. The database still accepts updates to it.
 
+**Visibility is recorded but not enforced yet.** Every signed-in user still
+sees every card, including one marked `private`. The admin shows visibility
+read-only until that changes. New cards default to `published`, and cards that
+existed before the field was added are published because everyone could already
+see them.
+
 **Admins can reassign a card's owner.** This is kept for security and testing,
 such as making a card with problematic content private instead of deleting it,
-to test or train automated detection. Cards cannot be made private yet (see
+to test or train automated detection. Private cards are not hidden yet (see
 [Card privacy](#open-design-questions)). The new owner gains the right to
 deprecate the card, and the author stays the same.
 
@@ -197,6 +204,7 @@ The following proposals are still under discussion.
   every card and how to handle edits after reviews begin remain open. Per-owner
   name uniqueness permits reuse of the published name if the importer has no
   deck with that name.
-- **Card privacy.** Cards currently have no visibility field. Private cards
-  are deferred. A private deck alone would leave imported cards discoverable
-  by other signed-in users.
+- **Card privacy.** Hiding private cards from other users is planned. Staff and
+  admins will need a way to view every card and deck. How that works is
+  undecided. A private deck alone still leaves its cards visible in the card
+  browser.
