@@ -142,7 +142,8 @@ class Card(FixedFieldsModel):
         on_delete=models.PROTECT,
         related_name='authored_cards',
     )
-    # Anyone else whose edits are part of the card's content.
+    # Anyone else who contributed to the card as published. Private edits
+    # don't add anyone.
     co_authors = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         through='CardCoAuthor',
@@ -297,7 +298,7 @@ class Card(FixedFieldsModel):
 
 
 class CardCoAuthor(models.Model):
-    """Credit for someone other than the author who changed a card's content.
+    """Credit for someone besides the author who contributed to a published card.
 
     An explicit model so that deleting a user can't silently remove the credit.
     """

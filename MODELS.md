@@ -198,13 +198,15 @@ both author and owner. Administrators adding a card in the admin choose each
 explicitly, and can choose different users. The admin makes the author
 read-only on existing cards.
 
-**Co-authors share credit for edited content.** If someone other than the
-author edits a card that is later republished, both should be credited. The
-author never changes, so `CardCoAuthor` records everyone else whose edits are
-part of the content. Nothing adds co-authors yet. The planned edit feature is
-meant to add the editor, and copies and later revisions are meant to keep the
-whole list. The database accepts a card's own author as a co-author, so the
-code that adds them must skip the author.
+**Co-authors share credit on published cards.** If someone edits a card and it
+is republished, both that person and the author should be credited. The author
+never changes, so `CardCoAuthor` records everyone else who contributed to the
+published content. Nothing adds co-authors yet. Staff edits to a published
+card, and republishing an edited card, are meant to add them. Editing a private
+card is meant to leave its owner, author and co-authors unchanged, because its
+revision history already records the edit. Copies and later revisions are meant
+to keep the existing list. The database accepts a card's own author as a
+co-author, so the code that adds them must skip the author.
 
 **Card visibility is enforced separately from deck visibility.**
 `Card.objects.visible_to(user)` returns published cards plus the user's own.
