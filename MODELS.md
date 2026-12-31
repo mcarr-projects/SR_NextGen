@@ -23,7 +23,7 @@ erDiagram
 - Each line represents one table in PostgreSQL shorthand. Column order is for readability.
 - `PK` marks a primary key and `FK` a foreign key. Columns are `NOT NULL` unless marked `NULL`.
 - Each app lists its own join tables. Django's built-in tables appear only as foreign key targets.
-- `PROTECT`, `RESTRICT`, `CASCADE` and `SET_NULL` describe Django's behavior when deleting through the ORM.
+- `PROTECT`, `CASCADE` and `SET_NULL` describe Django's behavior when deleting through the ORM.
   Defaults below are model defaults. Database constraints are listed separately.
 
 ## accounts
@@ -91,7 +91,7 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | `Card.author_id` | `accounts.User.id` | `PROTECT` |
 | `Card.owner_id` | `accounts.User.id` | `PROTECT` |
 | `Card.parent_card_id` | `Card.id` | `PROTECT` |
-| `Card.previous_revision_id` | `Card.id` | `RESTRICT` |
+| `Card.previous_revision_id` | `Card.id` | `PROTECT` |
 | `CardCoAuthor.card_id` | `Card.id` | `CASCADE` |
 | `CardCoAuthor.user_id` | `accounts.User.id` | `PROTECT` |
 | `Deck.owner_id` | `accounts.User.id` | `PROTECT` |
@@ -104,7 +104,7 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 Django blocks deletion of a user who still owns a deck or a card, or who authored or co-authored a card
 (see [Deck](#deck) for the reason decks are protected). It also blocks deletion
 of a published card that has private copies, and of a card that has been
-replaced unless its replacement is deleted with it.
+replaced. A chain of revisions can be deleted one card at a time, newest first.
 Deleting either end of a membership removes the join row and leaves the other
 end intact.
 
@@ -158,6 +158,12 @@ the data model for the planned import and edit features.
 **A card's history is a single line.** `previous_revision` is unique, so two
 edits cannot both replace the same card. Restoring old content is meant to add
 a new revision at the end of the line. There is no separate version table.
+Independent variations are copies, linked through `parent_card`.
+
+**Origin and history are fixed at creation.** `Card.save()` raises an error if an
+existing card's author, `parent_card` or `previous_revision` has changed, so
+history cannot be rearranged. `QuerySet.update()` and `bulk_update()` skip this
+check, so do not use them on those fields.
 
 **Superseded and retired cards are told apart by their links.** Both have
 `is_deprecated` set. A superseded card has a `next_revision`. A retired card
@@ -184,7 +190,7 @@ and removes those links, so use deprecation for routine retirement.
 creation and never changes, so credit can be given if users publish decks
 later, and content sent to an LLM can be traced to the person who wrote it. The
 owner controls the card and starts as the author. The admin makes the author
-read-only on existing cards. The database still accepts updates to it.
+read-only on existing cards.
 
 **Co-authors share credit for edited content.** If someone other than the
 author edits a card that is later republished, both should be credited. The

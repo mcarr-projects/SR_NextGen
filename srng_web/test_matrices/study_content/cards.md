@@ -101,7 +101,7 @@ References are in `CardAdminTests`.
 | Restore a deprecated card | Clear the flag | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Delete one card or a selection | Delete only those cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
 | Delete a published card that has private copies, or a card that has been replaced | Refuse, naming what needs it, and delete nothing | ✓ | `deletion_is_blocked_while_other_cards_need_the_card` |
-| Select every revision of a card and delete them together | Delete them and keep the published source | ✓ | `deletion_is_blocked_while_other_cards_need_the_card` |
+| Select every revision of a card and delete them together | Refuse and delete nothing | ✓ | `deletion_is_blocked_while_other_cards_need_the_card` |
 | Delete as non-staff | Redirect to admin login and keep the card | ✓ | `deleting_a_card_requires_admin_permission` |
 | Delete as staff without the delete permission | 403 and keep the card | ✓ | `deleting_a_card_requires_admin_permission` |
 | Delete as staff with only the delete permission | Delete the card | ✓ | `deleting_a_card_requires_admin_permission` |
@@ -147,7 +147,9 @@ References are in `CardDataIntegrityTests` unless another class is given.
 | Private copy with a parent card and a later revision | Reach both from the published card, and the later revision from the earlier one | ✓ | `private_copy_keeps_its_parent_and_revision_links` |
 | Deprecate a published card | Leave its private copies unchanged | ✓ | `deprecating_a_published_card_leaves_its_copies_unchanged` |
 | Delete a published card that has private copies | Block the deletion | ✓ | `published_card_with_copies_cannot_be_deleted` |
-| Delete a card that has been replaced | Block the deletion unless its replacement is already gone or deleted with it | ✓ | `revisions_can_only_be_deleted_newest_first_or_together` |
+| Delete a card that has been replaced, alone or together with its replacement | Block the deletion until the replacement is gone | ✓ | `revisions_can_only_be_deleted_newest_first` |
+| Save an existing card with a different author, parent card or previous revision | Raise an error and keep the saved value | ✓ | `author_and_origin_cannot_change_after_creation` |
+| Save an existing linked card with a different owner or deprecated flag | Save | ✓ | `other_fields_of_a_linked_card_can_change` |
 | Migrate cards created before visibility existed | Mark them published | ✓ | `CardOwnershipMigrationTests.existing_cards_are_published` |
 | Delete a tag | Keep its cards | ✓ | `deleting_a_tag_keeps_its_cards` |
 | Write an unrecognised length or grading type | Database rejects it | ✓ | `database_rejects_invalid_rows` |
