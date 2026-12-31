@@ -203,13 +203,15 @@ Administrators adding a private card in the admin choose each explicitly, and
 can choose different users. The admin makes both read-only on existing cards. A
 new owner would leave the card in the previous owner's decks.
 
-**Co-authors share credit for edited content.** If someone other than the
-author edits a card that is later republished, both should be credited. The
-author never changes, so `CardCoAuthor` records everyone else whose edits are
-part of the content. Nothing adds co-authors yet. The planned edit feature is
-meant to add the editor, and copies and later revisions are meant to keep the
-whole list. The database accepts a card's own author as a co-author, so the
-code that adds them must skip the author.
+**Co-authors share credit on published cards.** If someone edits a card and it
+is republished, both that person and the author should be credited. The author
+never changes, so `CardCoAuthor` records everyone else who contributed to the
+published content. Nothing adds co-authors yet. Staff edits to a published
+card, and republishing an edited card, are meant to add them. Editing a private
+card is meant to leave its owner, author and co-authors unchanged, because its
+revision history already records the edit. Copies and later revisions are meant
+to keep the existing list. The database accepts a card's own author as a
+co-author, so the code that adds them must skip the author.
 
 **Card visibility is enforced separately from deck visibility.**
 `Card.objects.visible_to(user)` returns published cards plus the user's own.
@@ -256,8 +258,11 @@ permissions. New decks default to `published`. A private deck limits access to
 the collection, not to its cards. Each card keeps its own author, owner and
 visibility, so a deck page leaves out any private card the user doesn't own.
 
-**A deck's author never changes.** The author made the deck. `Deck.save()`
-refuses to change it after creation, so credit survives publication.
+**A deck's author is fixed outside the admin.** The author made the deck.
+`Deck.save()` refuses to change it after creation, so credit survives
+publication. The admin is the exception: it can reassign the author, for
+example to remove credit from a user with an offensive name. It does this with
+`save(allow_changes_to=('author_id',))`. No other code should.
 
 **Deleting a user must not delete their decks.** Other people may be using
 them. `PROTECT` blocks the deletion, whereas `CASCADE` would remove the

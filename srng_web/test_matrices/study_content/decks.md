@@ -62,8 +62,8 @@ from the Access table is given.
 | Markup in card question | Display it literally in both editor lists and the read-only list | ✓ | `html_like_text_is_escaped` |
 | Admin adds a published deck with an owner, or a private deck without one | Report error and save nothing | ✓ | `admin_requires_an_owner_only_for_a_private_deck` |
 | Admin adds a published deck without an owner | Save it | ✓ | `admin_requires_an_owner_only_for_a_private_deck` |
-| Admin adds a private deck | Save the chosen author and owner | ✓ | `admin_can_set_a_decks_author_only_when_adding_it` |
-| Admin changes the author of an existing deck | Show it read-only and ignore the submitted value | ✓ | `admin_can_set_a_decks_author_only_when_adding_it` |
+| Admin adds a private deck | Save the chosen author and owner | ✓ | `admin_can_set_and_change_a_decks_author` |
+| Admin changes the author of an existing deck | Save the new author and keep the owner | ✓ | `admin_can_set_and_change_a_decks_author` |
 | Admin filters the deck list by owner | List only that owner's decks | ✓ | `admin_can_filter_decks_by_owner` |
 | Admin opens deck, then adds a duplicate published name or a duplicate private name for the same owner | Show deck, then report case-insensitive duplicate | ✓ | `admin_can_view_a_deck_and_reports_duplicate_names` |
 
@@ -118,7 +118,7 @@ These cover the deck constraints and relationships in
 | Delete a card | Remove its memberships and keep the decks | ✓ | `deleting_a_card_keeps_its_decks` |
 | Delete a deck that another deck was imported from | Keep the imported deck and its cards, and clear its source | ✓ | `deleting_a_source_deck_keeps_the_imported_deck` |
 | Delete a user who made or owns a deck | Block the deletion | ✓ | `deck_author_and_owner_cannot_be_deleted` |
-| Save an existing deck with a different author | Raise an error and keep the saved author | ✓ | `deck_author_cannot_change_after_creation` |
+| Save an existing deck with a different author outside the admin | Raise an error and keep the saved author | ✓ | `deck_author_cannot_change_outside_the_admin` |
 | Migrate decks created before authors were added | Make the owner the author | ✓ | `test_cards.py`, `CardOwnershipMigrationTests.existing_decks_are_authored_by_their_owner_and_have_no_owner` |
 | Migrate published and private decks that have owners | Clear the owner of published decks only | ✓ | `PublishedDeckOwnerMigrationTests.only_published_decks_lose_their_owner` |
 | Migrate when two published decks share a name | Stop, name the duplicates and change nothing | ✓ | `PublishedDeckOwnerMigrationTests.published_decks_sharing_a_name_stop_the_migration` |
