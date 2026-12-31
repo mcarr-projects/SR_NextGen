@@ -257,9 +257,10 @@ must normalize names themselves. The unique index applies to every write.
 
 **Only private decks have an owner.** As with [cards](#card), a published deck
 keeps its author and has no owner, and staff manage it through their
-permissions. New decks default to `published`. A private deck limits access to
-the collection, not to its cards. Each card keeps its own author, owner and
-visibility, so a deck page leaves out any private card the user doesn't own.
+permissions. New decks default to `private`, and only staff can create
+published ones, on a separate page. Staff reach other users' private decks only
+through the admin, as with cards. Card visibility is still checked on its own,
+so a deck page leaves out any private card the user doesn't own.
 
 **A deck's author is fixed outside the admin.** The author made the deck.
 `Deck.save()` refuses to change it after creation, so credit survives

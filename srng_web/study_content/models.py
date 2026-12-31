@@ -333,16 +333,17 @@ class CardCoAuthor(models.Model):
 
 class DeckQuerySet(models.QuerySet):
     def visible_to(self, user):
-        """Published decks plus the user's own. Staff see every deck."""
-        if user.is_staff:
-            return self
+        """Published decks plus the user's own.
+
+        As with cards, staff reach other users' private decks only in the admin.
+        """
         return self.filter(
             models.Q(visibility=Deck.Visibility.PUBLISHED) | models.Q(owner=user)
         )
 
 
 class Deck(FixedFieldsModel):
-    """A named collection of cards, shared with everyone while published."""
+    """A named collection of cards, either published or private to its owner."""
 
     # Changing the visibility or owner would leave cards in the deck that it
     # can't hold.
@@ -370,7 +371,7 @@ class Deck(FixedFieldsModel):
     visibility = models.CharField(
         max_length=9,
         choices=Visibility,
-        default=Visibility.PUBLISHED,
+        default=Visibility.PRIVATE,
     )
     # The published deck this private deck was imported from.
     source_deck = models.ForeignKey(
@@ -433,10 +434,10 @@ class Deck(FixedFieldsModel):
         ]
 
     def can_be_edited_by(self, user):
-        """Staff can edit every deck. Owners can edit theirs while private."""
-        return user.is_staff or (
-            self.visibility == self.Visibility.PRIVATE and self.owner_id == user.pk
-        )
+        """Staff edit published decks. Owners edit their private ones."""
+        if self.visibility == self.Visibility.PUBLISHED:
+            return user.is_staff
+        return self.owner_id == user.pk
 
     def allowed_cards(self):
         """Active cards this deck can hold.
