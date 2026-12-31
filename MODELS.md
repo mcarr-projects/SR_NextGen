@@ -9,6 +9,7 @@ erDiagram
     User ||--o{ Card : authors
     User ||--o{ Card : owns
     User }o--o{ Card : co-authors
+    User ||--o{ Deck : authors
     User ||--o{ Deck : owns
     Deck ||--o{ DeckCard : contains
     Card ||--o{ DeckCard : "appears in"
@@ -80,7 +81,7 @@ study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK, 
 study_content_cardcoauthor (id BIGINT PK, card_id BIGINT FK, user_id BIGINT FK)
 study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
 study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
-study_content_deck      (id BIGINT PK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), source_deck_id BIGINT FK NULL, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_deck      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), source_deck_id BIGINT FK NULL, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
 study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 ```
 
@@ -94,6 +95,7 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | `Card.previous_revision_id` | `Card.id` | `PROTECT` |
 | `CardCoAuthor.card_id` | `Card.id` | `CASCADE` |
 | `CardCoAuthor.user_id` | `accounts.User.id` | `PROTECT` |
+| `Deck.author_id` | `accounts.User.id` | `PROTECT` |
 | `Deck.owner_id` | `accounts.User.id` | `PROTECT` |
 | `Deck.source_deck_id` | `Deck.id` | `SET_NULL` |
 | `card_tags.card_id` | `Card.id` | `CASCADE` |
@@ -101,12 +103,12 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | `DeckCard.deck_id` | `Deck.id` | `CASCADE` |
 | `DeckCard.card_id` | `Card.id` | `CASCADE` |
 
-Django blocks deletion of a user who still owns a deck or a card, or who authored or co-authored a card
-(see [Deck](#deck) for the reason decks are protected). It also blocks deletion
-of a published card that has private copies, and of a card that has been
-replaced. A chain of revisions can be deleted one card at a time, newest first.
-Deleting either end of a membership removes the join row and leaves the other
-end intact.
+Django blocks deletion of a user who owns or authored a deck or a card, or who
+co-authored a card (see [Deck](#deck) for the reason decks are protected). It
+also blocks deletion of a published card that has private copies, and of a card
+that has been replaced. A chain of revisions can be deleted one card at a time,
+newest first. Deleting either end of a membership removes the join row and
+leaves the other end intact.
 
 | Table | Database constraint | Effect |
 | --- | --- | --- |
@@ -250,6 +252,12 @@ collection it is. Visibility determines whether the deck is offered to other
 users. New decks default to `published`. A private deck limits access to the
 collection, not to its cards. Each card keeps its own author, owner and
 visibility, so a deck page leaves out any private card the user doesn't own.
+
+**A deck has an author and an owner, like a card.** The author made the deck.
+`Deck.save()` refuses to change it after creation, so credit stays correct if
+ownership changes. The admin is the exception: it can reassign the author, for
+example to remove credit from a user with an offensive name. It does this with
+`save(allow_changes_to=('author_id',))`. No other code should.
 
 **Deleting a user must not delete their decks.** Other people may be using
 them. `PROTECT` blocks the deletion, whereas `CASCADE` would remove the

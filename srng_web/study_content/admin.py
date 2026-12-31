@@ -50,8 +50,12 @@ class DeckCardInline(admin.TabularInline):
 
 @admin.register(Deck)
 class DeckAdmin(admin.ModelAdmin):
-    list_display = ('id', 'name', 'owner', 'visibility')
+    list_display = ('id', 'name', 'author', 'owner', 'visibility')
     list_filter = ('visibility', ('owner', admin.RelatedOnlyFieldListFilter))
     search_fields = ('name', 'owner__email')
     readonly_fields = ('source_deck', 'created_at', 'updated_at')
     inlines = (DeckCardInline,)
+
+    def save_model(self, request, obj, form, change):
+        # Admins can correct a deck's author. Other code can't change it.
+        obj.save(allow_changes_to=('author_id',))

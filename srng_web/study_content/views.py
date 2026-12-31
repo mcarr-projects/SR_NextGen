@@ -132,6 +132,7 @@ class DeckManageView(LoginRequiredMixin, CreateView):
         return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
+        form.instance.author = self.request.user
         form.instance.owner = self.request.user
         if not save_deck(form, 'You already have a deck with this name.'):
             return self.form_invalid(form)
