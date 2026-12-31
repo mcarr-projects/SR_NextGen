@@ -7,6 +7,7 @@ for permissions and workflow behavior.
 ```mermaid
 erDiagram
     User ||--o{ Card : authors
+    User ||--o{ Card : owns
     User ||--o{ Deck : owns
     Deck ||--o{ DeckCard : contains
     Card ||--o{ DeckCard : "appears in"
@@ -71,7 +72,7 @@ sign-up, sign-in and user administration rules.
 ### Schema
 
 ```sql
-study_content_card      (id BIGINT PK, author_id BIGINT FK, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
 study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
 study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
 study_content_deck      (id BIGINT PK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
@@ -83,13 +84,14 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | Foreign key | References | Django deletion behavior |
 | --- | --- | --- |
 | `Card.author_id` | `accounts.User.id` | `PROTECT` |
+| `Card.owner_id` | `accounts.User.id` | `PROTECT` |
 | `Deck.owner_id` | `accounts.User.id` | `PROTECT` |
 | `card_tags.card_id` | `Card.id` | `CASCADE` |
 | `card_tags.tag_id` | `Tag.id` | `CASCADE` |
 | `DeckCard.deck_id` | `Deck.id` | `CASCADE` |
 | `DeckCard.card_id` | `Card.id` | `CASCADE` |
 
-Django blocks deletion of a user who still owns a deck or authored a card
+Django blocks deletion of a user who still owns a deck or a card, or who authored a card
 (see [Deck](#deck) for the reason decks are protected).
 Deleting either end of a membership removes the join row and leaves the other
 end intact.
@@ -129,11 +131,19 @@ Existing tag and deck links remain. Clearing the flag makes the card visible
 again in every deck that still links to it. Admin deletion remains possible
 and removes those links, so use deprecation for routine retirement.
 
-**Admins can reassign a card's author.** This is kept for security and testing,
+**A card has an author and an owner.** The author wrote the card. It is set at
+creation and never changes, so credit can be given if users publish decks
+later, and content sent to an LLM can be traced to the person who wrote it. The
+owner controls the card. Through ordinary card creation, the creator starts as
+both author and owner. Administrators adding a card in the admin choose each
+explicitly, and can choose different users. The admin makes the author
+read-only on existing cards. The database still accepts updates to it.
+
+**Admins can reassign a card's owner.** This is kept for security and testing,
 such as making a card with problematic content private instead of deleting it,
 to test or train automated detection. Cards cannot be made private yet (see
-[Card privacy](#open-design-questions)). The new author gains the author's
-right to deprecate the card.
+[Card privacy](#open-design-questions)). The new owner gains the right to
+deprecate the card, and the author stays the same.
 
 #### Tag
 
@@ -153,8 +163,8 @@ must normalize names themselves. The unique index applies to every write.
 **Ownership and publication are independent.** The owner identifies whose
 collection it is. Visibility determines whether the deck is offered to other
 users. New decks default to `published`. A private deck limits access to the
-collection. Its cards retain their own authors and remain visible in the card
-browser under the usual filters.
+collection. Its cards retain their own authors and owners, and remain visible in the
+card browser under the usual filters.
 
 **Deleting a user must not delete their decks.** Other people may be using
 them. `PROTECT` blocks the deletion, whereas `CASCADE` would remove the

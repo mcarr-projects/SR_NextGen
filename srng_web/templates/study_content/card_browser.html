@@ -186,7 +186,7 @@
                     <p>Created: {{ card.created_at }}</p>
                     <p>Updated: {{ card.updated_at }}</p>
 
-                    {% if not card.is_deprecated %}{% if user.is_staff or card.author_id == user.pk %}
+                    {% if not card.is_deprecated %}{% if user.is_staff or card.owner_id == user.pk %}
                     <p><a href="{% url 'study_content:deprecate_card' card.pk %}">Deprecate card</a></p>
                     {% endif %}{% endif %}
                 </template>

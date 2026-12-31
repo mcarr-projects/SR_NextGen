@@ -88,10 +88,17 @@ class Tag(models.Model):
         return self.name
 
 class Card(models.Model):
+    # Who wrote the card. Set at creation and never changed.
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name='authored_cards',
+    )
+    # Who controls the card. Starts as the author and can change.
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='cards',
     )
     class Length(models.TextChoices):
         SHORT = "short", "Short"
