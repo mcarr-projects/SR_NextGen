@@ -8,26 +8,26 @@ the `test_` prefix.
 
 ## Access
 
-Author and Other are non-staff. Check each write by direct POST.
+Owner and Other are non-staff. Check each write by direct POST.
 
-| Action | Staff | Author | Other | Anonymous |
+| Action | Staff | Owner | Other | Anonymous |
 | --- | --- | --- | --- | --- |
-| Browse every author's cards | Allow ✓ B | Allow ✓ B | Allow ✓ B | Login ✓ BA |
-| See authors' emails in the browser | Hidden ✓ E | Hidden ✓ E | Hidden ✓ E | — |
+| Browse every owner's cards | Allow ✓ B | Allow ✓ B | Allow ✓ B | Login ✓ BA |
+| See owners' emails in the browser | Hidden ✓ E | Hidden ✓ E | Hidden ✓ E | — |
 | See the Deprecate link on an active card | Show ✓ S | Show ✓ L | Hidden ✓ L | — |
 | Open the deprecation page | Allow ✓ S | Allow ✓ G | 403 ✓ R | Login ✓ DA |
 | Deprecate a card | Allow ✓ S | Allow ✓ D | 403 ✓ R | Login ✓ DA |
 
 **Login** redirects to the login page with a return URL and changes nothing.
 
-- **B** `CardBrowserTests.everyone_sees_every_authors_cards_oldest_first`
+- **B** `CardBrowserTests.everyone_sees_every_owners_cards_oldest_first`
 - **BA** `CardBrowserTests.anonymous_visitor_is_redirected_to_login`
-- **E** `CardBrowserTests.author_emails_are_not_shown`
+- **E** `CardBrowserTests.owner_emails_are_not_shown`
 - **S** `CardDeprecationTests.staff_can_deprecate_another_users_card`
 - **L** `CardDeprecationTests.link_is_hidden_from_other_users_and_on_deprecated_cards`
 - **G** `CardDeprecationTests.get_asks_for_confirmation_without_deprecating`
 - **R** `CardDeprecationTests.other_non_staff_user_is_refused`
-- **D** `CardDeprecationTests.author_can_deprecate_and_card_is_kept`
+- **D** `CardDeprecationTests.owner_can_deprecate_and_card_is_kept`
 - **DA** `CardDeprecationTests.anonymous_visitor_is_redirected_to_login`
 
 ## Creation
@@ -43,7 +43,7 @@ References are in `CardCreationTests`.
 | Omitted, blank or whitespace-only question or answer | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Omitted, blank or unrecognised length or grading type | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Form is rejected | Refill every valid field, including tags | ✓ | `rejected_card_keeps_what_was_typed` |
-| Request also sends an author or deprecated flag | Ignore both | ✓ | `author_and_deprecation_cannot_be_set_by_the_request` |
+| Request also sends an owner or deprecated flag | Ignore both | ✓ | `owner_and_deprecation_cannot_be_set_by_the_request` |
 
 ## Browsing
 
@@ -79,7 +79,7 @@ References are in `CardDeprecationTests` unless another class is given.
 | Confirm | Keep the card's tags | ✓ | `CardDataIntegrityTests.deprecation_keeps_tags` |
 | GET for a card that is already deprecated | Say so, offer no button and leave the card, its tags and its decks unchanged | ✓ | `get_for_a_deprecated_card_offers_no_button` |
 | POST for a card that is already deprecated | Redirect to the browser and leave the card, its updated time, tags and decks unchanged | ✓ | `post_for_a_deprecated_card_changes_nothing` |
-| Author or staff browses a deprecated card | Hide its Deprecate link | ✓ | L |
+| Owner or staff browses a deprecated card | Hide its Deprecate link | ✓ | L |
 | GET or POST for an unknown card | 404 | ✓ | `unknown_card_is_not_found` |
 | Markup in the question | Display it literally on the deprecation page | ✓ | `CardHtmlEscapingTests.html_like_card_text_is_escaped` |
 
@@ -89,11 +89,11 @@ References are in `CardAdminTests`.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Add a card | Save the author, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
+| Add a card | Save the owner, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
 | Change question, answer, grading type or criteria on an existing card | Offer no field and ignore submitted values | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change LLM guidance, tags or deprecated flag | Save | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
-| Change the author of an existing card | Save, and move the right to deprecate from the old author to the new one | ✓ | `changing_the_author_moves_the_right_to_deprecate` |
+| Change the owner of an existing card | Save, and move the right to deprecate from the old owner to the new one | ✓ | `changing_the_owner_moves_the_right_to_deprecate` |
 | Restore a deprecated card | Clear the flag | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Delete one card or a selection | Delete only those cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
 | Delete as non-staff | Redirect to admin login and keep the card | ✓ | `deleting_a_card_requires_admin_permission` |
@@ -130,7 +130,8 @@ References are in `CardDataIntegrityTests` unless another class is given.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Delete a user who authored a card | Block the deletion | ✓ | `card_author_cannot_be_deleted` |
+| Delete a user who owns a card | Block the deletion | ✓ | `card_owner_cannot_be_deleted` |
+| Migrate cards created before the author field became the owner | Keep their owner and decks | ✓ | `CardOwnershipMigrationTests.existing_cards_keep_their_owner_and_decks` |
 | Delete a tag | Keep its cards | ✓ | `deleting_a_tag_keeps_its_cards` |
 | Write an unrecognised length or grading type | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write the same card and tag link twice | Database rejects it | ✓ | `database_rejects_invalid_rows` |

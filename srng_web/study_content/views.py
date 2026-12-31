@@ -18,7 +18,7 @@ class CardCreateView(LoginRequiredMixin, CreateView):
     success_url = reverse_lazy('study_content:add_card')
 
     def form_valid(self,form):
-        form.instance.author = self.request.user
+        form.instance.owner = self.request.user
 
         with transaction.atomic():
             response = super().form_valid(form)
@@ -71,7 +71,7 @@ class CardBrowseView(LoginRequiredMixin, ListView):
         return context
 
 class CardDeprecateView(LoginRequiredMixin, DetailView):
-    """Confirm (GET) and deprecate (POST) a card. Only its author or staff may do so."""
+    """Confirm (GET) and deprecate (POST) a card. Only its owner or staff may do so."""
 
     model = Card
     template_name = 'study_content/deprecate_card.html'
@@ -80,7 +80,7 @@ class CardDeprecateView(LoginRequiredMixin, DetailView):
     def get_object(self, queryset=None):
         card = super().get_object(queryset)
         user = self.request.user
-        if not (user.is_staff or card.author_id == user.pk):
+        if not (user.is_staff or card.owner_id == user.pk):
             raise PermissionDenied
         return card
 

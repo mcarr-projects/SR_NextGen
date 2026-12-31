@@ -6,7 +6,7 @@ refers to `study_content/tests/test_decks.py`. Test references omit the `test_` 
 
 ## Access
 
-Owner and Other are non-staff, and Other wrote none of the cards. Staff can manage any deck. Check each write
+Owner and Other are non-staff, and Other owns none of the cards. Staff can manage any deck. Check each write
 by direct POST. Denied writes must leave the name and membership unchanged.
 
 | Action | Staff | Owner | Other |
@@ -73,7 +73,7 @@ table is given. All of these edits are made by staff.
 | Rename with surrounding spaces | Save the trimmed name and keep the owner | ✓ | S |
 | Change only the case of a name | Preserve the new spelling | ✓ | `deck_name_can_change_only_in_case` |
 | Rename to blank or another name held by this owner | Report error and preserve original name | ✓ | `renaming_to_a_blank_or_taken_name_is_rejected` |
-| Add multiple active cards by another author | Move selected cards from available to used | ✓ | M |
+| Add multiple active cards owned by another user | Move selected cards from available to used | ✓ | M |
 | Remove one member | Keep other members and the underlying card | ✓ | M |
 | Add with no selection | Show a selection error | ✓ | `adding_nothing_shows_an_error` |
 | Add a member again | Report stale selection and keep one membership | ✓ | `adding_a_card_twice_keeps_one_copy` |

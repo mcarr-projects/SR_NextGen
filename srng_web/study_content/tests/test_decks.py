@@ -14,9 +14,9 @@ class DeckTestCase(TestCase):
         User = get_user_model()
         self.staff = User.objects.create(email="staff@example.com", is_staff=True)
         self.owner = User.objects.create(email="owner@example.com")
-        # Neither the deck's owner nor the author of any card.
+        # Neither the deck's owner nor the owner of any card.
         self.other = User.objects.create(email="other@example.com")
-        self.author = User.objects.create(email="author@example.com")
+        self.card_owner = User.objects.create(email="card-owner@example.com")
         self.deck = Deck.objects.create(owner=self.owner, name="Geography")
         self.card = self.make_card("First question")
         self.manage_url = reverse("study_content:manage_decks")
@@ -25,7 +25,7 @@ class DeckTestCase(TestCase):
 
     def make_card(self, question, **kwargs):
         return Card.objects.create(
-            author=self.author, question=question, answer="A",
+            owner=self.card_owner, question=question, answer="A",
             grading_type="binary", **kwargs,
         )
 
