@@ -50,8 +50,13 @@ class DeckCardInline(admin.TabularInline):
 
 @admin.register(Deck)
 class DeckAdmin(admin.ModelAdmin):
-    list_display = ('id', 'name', 'owner', 'visibility')
+    list_display = ('id', 'name', 'author', 'owner', 'visibility')
     list_filter = ('visibility', ('owner', admin.RelatedOnlyFieldListFilter))
     search_fields = ('name', 'owner__email')
     readonly_fields = ('source_deck', 'created_at', 'updated_at')
     inlines = (DeckCardInline,)
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = super().get_readonly_fields(request, obj)
+        # The author is a permanent record of who made the deck.
+        return readonly_fields if obj is None else (*readonly_fields, 'author')

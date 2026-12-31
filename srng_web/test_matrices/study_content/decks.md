@@ -44,7 +44,7 @@ from the Access table is given.
 | --- | --- | --- | --- |
 | Anonymous GET or POST to list or detail | Redirect to login with return URL | ✓ | `anonymous_visitor_is_redirected_to_login` |
 | Signed-in home page | Links to Manage Decks | ✓ | `navigation_links_to_manage_decks` |
-| Staff creates a deck | Trim name and assign creator | ✓ | `staff_can_create_a_deck` |
+| Staff creates a deck | Trim name and make the creator its author and owner | ✓ | `staff_can_create_a_deck` |
 | Staff creates without specifying visibility | Publish by default | ✓ | `new_decks_are_published` |
 | Non-staff visits Manage Decks | List decks and hide creation form | ✓ | `non_staff_user_cannot_create_a_deck` |
 | Non-staff posts a valid name | Return 403 and save no deck | ✓ | `non_staff_user_cannot_create_a_deck` |
@@ -58,6 +58,8 @@ from the Access table is given.
 | Same missing or unknown action | Leave name and membership unchanged | ✓ | `missing_or_unknown_action_is_rejected` |
 | Markup in deck name | Display it literally on list and detail | ✓ | `html_like_text_is_escaped` |
 | Markup in card question | Display it literally in both editor lists and the read-only list | ✓ | `html_like_text_is_escaped` |
+| Admin adds a deck | Save the chosen author and owner | ✓ | `admin_can_set_a_decks_author_only_when_adding_it` |
+| Admin changes the author of an existing deck | Show it read-only and ignore the submitted value | ✓ | `admin_can_set_a_decks_author_only_when_adding_it` |
 | Admin filters the deck list by owner | List only that owner's decks | ✓ | `admin_can_filter_decks_by_owner` |
 | Admin opens deck and submits duplicate name for same owner | Show deck, then report case-insensitive duplicate | ✓ | `admin_can_view_a_deck_and_reports_duplicate_names` |
 
@@ -111,7 +113,9 @@ These cover the deck constraints and relationships in
 | Delete a deck | Remove its memberships and keep the cards | ✓ | `deleting_a_deck_keeps_its_cards` |
 | Delete a card | Remove its memberships and keep the decks | ✓ | `deleting_a_card_keeps_its_decks` |
 | Delete a deck that another deck was imported from | Keep the imported deck and its cards, and clear its source | ✓ | `deleting_a_source_deck_keeps_the_imported_deck` |
-| Delete a user who owns a deck | Block the deletion | ✓ | `deck_owner_cannot_be_deleted` |
+| Delete a user who made or owns a deck | Block the deletion | ✓ | `deck_author_and_owner_cannot_be_deleted` |
+| Save an existing deck with a different author | Raise an error and keep the saved author | ✓ | `deck_author_cannot_change_after_creation` |
+| Migrate decks created before authors were added | Make the owner the author | ✓ | `test_cards.py`, `CardOwnershipMigrationTests.existing_decks_are_authored_by_their_owner` |
 | Write a case-insensitive duplicate name for one owner, bypassing forms | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write an unrecognised visibility | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write a published deck with a source deck | Database rejects it | ✓ | `database_rejects_invalid_rows` |

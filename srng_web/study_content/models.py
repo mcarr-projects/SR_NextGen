@@ -110,7 +110,32 @@ class CardQuerySet(models.QuerySet):
         return self.filter(published | models.Q(owner=user))
 
 
-class Card(models.Model):
+class FixedFieldsModel(models.Model):
+    """Refuses to save changes to FIXED_FIELDS after creation.
+
+    QuerySet.update() and bulk_update() skip this check.
+    """
+
+    FIXED_FIELDS = ()
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            saved = type(self).objects.filter(pk=self.pk).values(
+                *self.FIXED_FIELDS,
+            ).first()
+            for name, value in (saved or {}).items():
+                if getattr(self, name) != value:
+                    raise ValueError(
+                        f"A {self._meta.verbose_name}'s {name} cannot change "
+                        "after creation."
+                    )
+        super().save(*args, **kwargs)
+
+
+class Card(FixedFieldsModel):
     # Who wrote the card. Set at creation and never changed.
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -267,14 +292,6 @@ class Card(models.Model):
         'author_id', 'visibility', 'parent_card_id', 'previous_revision_id',
     )
 
-    def save(self, *args, **kwargs):
-        if not self._state.adding:
-            saved = Card.objects.filter(pk=self.pk).values(*self.FIXED_FIELDS).first()
-            for name, value in (saved or {}).items():
-                if getattr(self, name) != value:
-                    raise ValueError(f"A card's {name} cannot change after creation.")
-        super().save(*args, **kwargs)
-
     def __str__(self):
         return self.question
 
@@ -310,13 +327,21 @@ class DeckQuerySet(models.QuerySet):
         )
 
 
-class Deck(models.Model):
+class Deck(FixedFieldsModel):
     """A named collection of cards, shared with everyone while published."""
+
+    FIXED_FIELDS = ('author_id',)
 
     class Visibility(models.TextChoices):
         PUBLISHED = 'published', 'Published'
         PRIVATE = 'private', 'Private'
 
+    # Who made the deck. Set at creation and never changed.
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='authored_decks',
+    )
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

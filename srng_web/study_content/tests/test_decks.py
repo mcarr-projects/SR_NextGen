@@ -17,7 +17,7 @@ class DeckTestCase(TestCase):
         # Neither the deck's owner nor the author or owner of any card.
         self.other = User.objects.create(email="other@example.com")
         self.author = User.objects.create(email="author@example.com")
-        self.deck = Deck.objects.create(owner=self.owner, name="Geography")
+        self.deck = Deck.objects.create(author=self.owner, owner=self.owner, name="Geography")
         self.card = self.make_card("First question")
         self.manage_url = reverse("study_content:manage_decks")
         self.deck_url = reverse("study_content:deck_detail", args=[self.deck.pk])
@@ -64,8 +64,8 @@ class DeckAccessTests(DeckTestCase):
                 self.assertEqual(list(self.deck.cards.all()), [used])
 
     def test_list_shows_everyones_published_decks_sorted_by_name(self):
-        algebra = Deck.objects.create(owner=self.owner, name="algebra")
-        biology = Deck.objects.create(owner=self.other, name="Biology")
+        algebra = Deck.objects.create(author=self.owner, owner=self.owner, name="algebra")
+        biology = Deck.objects.create(author=self.other, owner=self.other, name="Biology")
         for user in (self.staff, self.owner, self.other):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
@@ -216,7 +216,7 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
         self.assertRedirects(response, self.manage_url)
         self.assertContains(response, "Deck Created")
         deck = Deck.objects.get(name="History")
-        self.assertEqual(deck.owner, self.staff)
+        self.assertEqual((deck.author, deck.owner), (self.staff, self.staff))
         self.assertContains(
             response, reverse("study_content:deck_detail", args=[deck.pk]),
         )
@@ -275,7 +275,7 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
 
     def test_admin_can_filter_decks_by_owner(self):
         admin = get_user_model().objects.create_superuser(email="admin@example.com")
-        Deck.objects.create(owner=admin, name="Biology")
+        Deck.objects.create(author=admin, owner=admin, name="Biology")
         self.client.force_login(admin)
         response = self.client.get(
             reverse("admin:study_content_deck_changelist"),
@@ -283,13 +283,36 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
         )
         self.assertEqual(list(response.context["cl"].queryset), [self.deck])
 
+    def test_admin_can_set_a_decks_author_only_when_adding_it(self):
+        admin = get_user_model().objects.create_superuser(email="admin@example.com")
+        self.client.force_login(admin)
+        changelist = reverse("admin:study_content_deck_changelist")
+        data = {
+            "author": self.author.pk, "owner": self.owner.pk, "name": "Biology",
+            "visibility": "published",
+            "deckcard_set-TOTAL_FORMS": 0, "deckcard_set-INITIAL_FORMS": 0,
+        }
+        response = self.client.post(reverse("admin:study_content_deck_add"), data)
+        self.assertRedirects(response, changelist)
+        deck = Deck.objects.get(name="Biology")
+        self.assertEqual((deck.author, deck.owner), (self.author, self.owner))
+
+        url = reverse("admin:study_content_deck_change", args=[deck.pk])
+        form = self.client.get(url).context["adminform"]
+        self.assertIn("author", form.readonly_fields)
+        self.assertNotIn("author", form.form.fields)
+        response = self.client.post(url, {**data, "author": self.other.pk})
+        self.assertRedirects(response, changelist)
+        deck.refresh_from_db()
+        self.assertEqual(deck.author, self.author)
+
     def test_admin_can_view_a_deck_and_reports_duplicate_names(self):
         admin = get_user_model().objects.create_superuser(email="admin@example.com")
         self.client.force_login(admin)
         url = reverse("admin:study_content_deck_change", args=[self.deck.pk])
         self.assertContains(self.client.get(url), "Geography")
         response = self.client.post(reverse("admin:study_content_deck_add"), {
-            "owner": self.owner.pk, "name": "GEOGRAPHY", "visibility": "published",
+            "author": self.owner.pk, "owner": self.owner.pk, "name": "GEOGRAPHY", "visibility": "published",
             "deckcard_set-TOTAL_FORMS": 0, "deckcard_set-INITIAL_FORMS": 0,
         })
         self.assertContains(response, "This user already has a deck with this name.")
@@ -328,7 +351,7 @@ class DeckNameAndMembershipTests(DeckTestCase):
         self.assertEqual(self.deck.name, "GEOGRAPHY")
 
     def test_renaming_to_a_blank_or_taken_name_is_rejected(self):
-        Deck.objects.create(owner=self.owner, name="History")
+        Deck.objects.create(author=self.owner, owner=self.owner, name="History")
         for name, error in (
             (" ", "This field is required."),
             ("history", "owner already has a deck with this name."),
@@ -388,7 +411,7 @@ class DeckDataIntegrityTests(DeckTestCase):
 
     def setUp(self):
         super().setUp()
-        self.second_deck = Deck.objects.create(owner=self.other, name="History")
+        self.second_deck = Deck.objects.create(author=self.other, owner=self.other, name="History")
         self.deck.cards.add(self.card)
         self.second_deck.cards.add(self.card)
 
@@ -422,7 +445,7 @@ class DeckDataIntegrityTests(DeckTestCase):
 
     def test_deleting_a_source_deck_keeps_the_imported_deck(self):
         imported = Deck.objects.create(
-            owner=self.other, name="Imported", visibility="private",
+            author=self.other, owner=self.other, name="Imported", visibility="private",
             source_deck=self.deck,
         )
         imported.cards.add(self.card)
@@ -431,19 +454,30 @@ class DeckDataIntegrityTests(DeckTestCase):
         self.assertIsNone(imported.source_deck)
         self.assertEqual(imported.cards.get(), self.card)
 
-    def test_deck_owner_cannot_be_deleted(self):
-        with self.assertRaises(ProtectedError):
-            self.owner.delete()
-        self.assertTrue(Deck.objects.filter(pk=self.deck.pk).exists())
+    def test_deck_author_and_owner_cannot_be_deleted(self):
+        user = get_user_model().objects.create(email="maker@example.com")
+        deck = Deck.objects.create(author=user, owner=self.owner, name="Biology")
+        for protected in (user, self.owner):
+            with self.subTest(user=protected.email):
+                with self.assertRaises(ProtectedError):
+                    protected.delete()
+                self.assertTrue(Deck.objects.filter(pk=deck.pk).exists())
+
+    def test_deck_author_cannot_change_after_creation(self):
+        self.deck.author = self.other
+        with self.assertRaisesMessage(ValueError, "author_id cannot change"):
+            self.deck.save()
+        self.deck.refresh_from_db()
+        self.assertEqual(self.deck.author, self.owner)
 
     def test_database_rejects_invalid_rows(self):
         for constraint, create in (
             ("study_content_deck_owner_name_unique", lambda: Deck.objects.create(
-                owner=self.owner, name="GEOGRAPHY")),
+                author=self.owner, owner=self.owner, name="GEOGRAPHY")),
             ("study_content_deck_valid_visibility", lambda: Deck.objects.create(
-                owner=self.owner, name="Biology", visibility="secret")),
+                author=self.owner, owner=self.owner, name="Biology", visibility="secret")),
             ("study_content_deck_published_has_no_source", lambda: Deck.objects.create(
-                owner=self.owner, name="Biology", source_deck=self.deck)),
+                author=self.owner, owner=self.owner, name="Biology", source_deck=self.deck)),
             ("study_content_deckcard_unique", lambda: DeckCard.objects.create(
                 deck=self.deck, card=self.card)),
         ):
