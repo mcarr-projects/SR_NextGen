@@ -380,7 +380,7 @@ class CardDeprecationTests(TestCase):
     def deprecate_with_tag_and_deck(self):
         """Deprecate the card and return its state, including its links."""
         self.card.tags.add(Tag.objects.create(name="History"))
-        Deck.objects.create(author=self.owner, owner=self.owner, name="Deck").cards.add(self.card)
+        Deck.objects.create(author=self.owner, name="Deck").cards.add(self.card)
         self.client.post(self.url)
         state = self.card_state()
         self.assertTrue(state[0]["is_deprecated"])
@@ -722,7 +722,7 @@ class CardAdminTests(TestCase):
 
     def test_cards_can_be_deleted_keeping_their_decks_and_tags(self):
         changelist = reverse("admin:study_content_card_changelist")
-        deck = Deck.objects.create(author=self.admin, owner=self.admin, name="Deck")
+        deck = Deck.objects.create(author=self.admin, name="Deck")
         tag = Tag.objects.create(name="History")
         kept, single, *selected = (
             Card.objects.create(
@@ -1039,6 +1039,6 @@ class CardOwnershipMigrationTests(TransactionTestCase):
         self.assertIsNone(card.previous_revision)
         self.assertIsNone(card.decks.get().source_deck)
 
-    def test_existing_decks_are_authored_by_their_owner(self):
+    def test_existing_decks_are_authored_by_their_owner_and_have_no_owner(self):
         deck = Deck.objects.get()
-        self.assertEqual((deck.author, deck.owner), (self.user, self.user))
+        self.assertEqual((deck.author, deck.owner), (self.user, None))

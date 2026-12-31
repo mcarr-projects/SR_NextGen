@@ -108,16 +108,20 @@ class CardDeprecateView(LoginRequiredMixin, DetailView):
         messages.success(request, 'Card Deprecated')
         return redirect('study_content:card_browse')
 
-def save_deck(form, duplicate_message):
+def save_deck(form):
     """Save a deck name form, reporting a duplicate name as a form error.
 
-    The unique constraint is the only definition of a duplicate name.
+    The unique constraints are the only definition of a duplicate name.
     """
     try:
         with transaction.atomic():
             form.save()
     except IntegrityError:
-        form.add_error('name', duplicate_message)
+        if form.instance.visibility == Deck.Visibility.PUBLISHED:
+            message = 'A published deck with this name already exists.'
+        else:
+            message = "This deck's owner already has a deck with this name."
+        form.add_error('name', message)
         return False
     return True
 
@@ -134,8 +138,9 @@ class DeckManageView(LoginRequiredMixin, CreateView):
 
     def form_valid(self, form):
         form.instance.author = self.request.user
-        form.instance.owner = self.request.user
-        if not save_deck(form, 'You already have a deck with this name.'):
+        if form.instance.visibility == Deck.Visibility.PRIVATE:
+            form.instance.owner = self.request.user
+        if not save_deck(form):
             return self.form_invalid(form)
         messages.success(self.request, 'Deck Created')
         return redirect('study_content:manage_decks')
@@ -191,9 +196,7 @@ class DeckDetailView(LoginRequiredMixin, DetailView):
         action = request.POST.get('action')
         if action == 'rename':
             form = DeckNameForm(request.POST, instance=self.object)
-            saved = form.is_valid() and save_deck(
-                form, "This deck's owner already has a deck with this name.",
-            )
+            saved = form.is_valid() and save_deck(form)
             success = 'Deck Renamed'
         elif action == 'remove':
             form = DeckCardsForm(request.POST, queryset=self.get_used_cards())

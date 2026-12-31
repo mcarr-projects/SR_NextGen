@@ -10,7 +10,7 @@ erDiagram
     User |o--o{ Card : owns
     User }o--o{ Card : co-authors
     User ||--o{ Deck : authors
-    User ||--o{ Deck : owns
+    User |o--o{ Deck : owns
     Deck ||--o{ DeckCard : contains
     Card ||--o{ DeckCard : "appears in"
     Card }o--o{ Tag : "tagged with"
@@ -81,7 +81,7 @@ study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK N
 study_content_cardcoauthor (id BIGINT PK, card_id BIGINT FK, user_id BIGINT FK)
 study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
 study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
-study_content_deck      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), source_deck_id BIGINT FK NULL, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_deck      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK NULL, name VARCHAR(100), visibility VARCHAR(9), source_deck_id BIGINT FK NULL, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
 study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 ```
 
@@ -123,8 +123,10 @@ leaves the other end intact.
 | `Tag` | Unique index on `LOWER(name)` | Case variants refer to one global tag. |
 | `card_tags` | `UNIQUE (card_id, tag_id)` | A tag can appear once per card. |
 | `Deck` | `CHECK (visibility IN ('published', 'private'))` | Every deck has a recognized visibility. |
+| `Deck` | `CHECK (visibility = 'published' AND owner_id IS NULL OR visibility = 'private' AND owner_id IS NOT NULL)` | A private deck has an owner. A published deck has none. |
 | `Deck` | `CHECK (visibility = 'private' OR source_deck_id IS NULL)` | Only a private deck can have a source deck. |
-| `Deck` | Unique index on `(owner_id, LOWER(name))` | Different owners can reuse a name. |
+| `Deck` | Unique index on `(owner_id, LOWER(name))` | An owner can use a name once. Different owners can reuse it. |
+| `Deck` | Unique index on `LOWER(name)` where `visibility = 'published'` | Published decks can't share a name. The index above ignores them, because PostgreSQL treats empty owners as different. |
 | `DeckCard` | `UNIQUE (deck_id, card_id)` | A card can appear once per deck. |
 
 ### Design decisions
@@ -250,15 +252,15 @@ must normalize names themselves. The unique index applies to every write.
 
 #### Deck
 
-**Ownership and publication are independent.** The owner identifies whose
-collection it is. Visibility determines whether the deck is offered to other
-users. New decks default to `published`. A private deck limits access to the
-collection, not to its cards. Each card keeps its own author, owner and
+**Only private decks have an owner.** As with [cards](#card), a published deck
+keeps its author and has no owner, and staff manage it through their
+permissions. New decks default to `published`. A private deck limits access to
+the collection, not to its cards. Each card keeps its own author, owner and
 visibility, so a deck page leaves out any private card the user doesn't own.
 
-**A deck has an author and an owner, like a card.** The author made the deck.
-`Deck.save()` refuses to change it after creation, so credit stays correct if
-ownership changes. The admin is the exception: it can reassign the author, for
+**A deck's author is fixed outside the admin.** The author made the deck.
+`Deck.save()` refuses to change it after creation, so credit survives
+publication. The admin is the exception: it can reassign the author, for
 example to remove credit from a user with an offensive name. It does this with
 `save(allow_changes_to=('author_id',))`. No other code should.
 
