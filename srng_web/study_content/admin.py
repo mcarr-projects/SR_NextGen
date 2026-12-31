@@ -10,7 +10,7 @@ class TagAdmin(admin.ModelAdmin):
 @admin.register(Card)
 class CardAdmin(admin.ModelAdmin):
     list_display = (
-        'id', 'question', 'author', 'owner', 'visibility', 'length', 'grading_type',
+        'id', 'question', 'created_by', 'owner', 'visibility', 'length', 'grading_type',
         'is_deprecated',
     )
     list_filter = (
@@ -19,17 +19,17 @@ class CardAdmin(admin.ModelAdmin):
     )
     search_fields = ('question', 'answer')
     readonly_fields = (
-        'co_authors', 'parent_card', 'previous_revision', 'created_at', 'updated_at',
+        'created_by', 'co_authors', 'parent_card', 'previous_revision', 'created_at',
+        'updated_at',
     )
     autocomplete_fields = ('tags',)
 
     # These can only be set when a card is created. Editing the content would
-    # contaminate completed and scheduled reviews, and the author is a permanent
-    # record of who wrote the card. Changing visibility would expose a private
-    # card or break the copies of a published one. A new owner would leave the
-    # card in the previous owner's decks.
+    # contaminate completed and scheduled reviews. Changing visibility would
+    # expose a private card or break the copies of a published one. A new owner
+    # would leave the card in the previous owner's decks.
     locked_fields = (
-        'author', 'owner', 'visibility', 'question', 'answer', 'grading_type',
+        'owner', 'visibility', 'question', 'answer', 'grading_type',
         'grading_criteria',
     )
 
@@ -38,6 +38,11 @@ class CardAdmin(admin.ModelAdmin):
         if obj is None:
             return readonly_fields
         return (*readonly_fields, *self.locked_fields)
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
 
 
 class DeckCardFormSet(BaseInlineFormSet):

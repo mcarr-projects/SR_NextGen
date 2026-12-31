@@ -29,7 +29,7 @@ class DeckTestCase(TestCase):
 
     def make_card(self, question, **kwargs):
         return Card.objects.create(**{
-            "author": self.author, "question": question, "answer": "A",
+            "created_by": self.author, "question": question, "answer": "A",
             "grading_type": "binary", "visibility": "published", **kwargs,
         })
 

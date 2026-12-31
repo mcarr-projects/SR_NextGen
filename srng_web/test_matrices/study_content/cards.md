@@ -10,7 +10,7 @@ the `test_` prefix.
 
 Your Cards lists the user's own private cards. Published Cards is a staff page.
 Owner and Other are non-staff, and Staff don't own the card. Other includes a
-card's author when they don't own it. Published cards have no owner. Check each
+card's creator when they don't own it. Published cards have no owner. Check each
 write by direct POST.
 
 | Action | Staff | Owner | Other | Anonymous |
@@ -21,7 +21,7 @@ write by direct POST.
 | Open Published Cards | Allow ✓ B | — | 403 ✓ BN | Login ✓ BA |
 | Add a published card | Allow ✓ P | — | 403 ✓ PN | Login ✓ CA |
 | See a tag used only on a private card | Hidden ✓ T | Show ✓ T | Hidden ✓ T | — |
-| See authors' emails on the card pages | Hidden ✓ E | Hidden ✓ E | — | — |
+| See creators' emails on the card pages | Hidden ✓ E | Hidden ✓ E | — | — |
 | See the Deprecate link on an active published card | Show ✓ S | — | — | — |
 | See the Deprecate link on an active private card | — | Show ✓ L | — | — |
 | Open the deprecation page or deprecate, published card | Allow ✓ S | — | 403 ✓ R | Login ✓ DA |
@@ -35,7 +35,7 @@ write by direct POST.
 - **BN** `CardBrowserTests.non_staff_users_cannot_open_published_cards`
 - **BA** `CardBrowserTests.anonymous_visitor_is_redirected_to_login`
 - **T** `CardBrowserTests.requesting_a_tag_from_another_page_does_not_reveal_it`
-- **E** `CardBrowserTests.author_emails_are_not_shown`
+- **E** `CardBrowserTests.creator_emails_are_not_shown`
 - **C** `CardCreationTests.signed_in_user_can_save_a_card`
 - **P** `CardCreationTests.staff_can_add_a_published_card`
 - **PN** `CardCreationTests.non_staff_users_cannot_add_a_published_card`
@@ -56,15 +56,15 @@ References are in `CardCreationTests`.
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Anonymous GET or POST | Redirect to login and save nothing | ✓ | `anonymous_visitor_is_redirected_to_login` |
-| Staff or non-staff user submits a valid card on Add Card | Say the card is private, save it active and private, make the creator its author and owner, and confirm | ✓ | `signed_in_user_can_save_a_card` |
-| Staff submits a valid card on Add Published Card | Say the card will be published, save it with its tags, the creator as author and no owner, and confirm | ✓ | `staff_can_add_a_published_card` |
+| Staff or non-staff user submits a valid card on Add Card | Say the card is private, save it active and private, make the user its creator and owner, and confirm | ✓ | `signed_in_user_can_save_a_card` |
+| Staff submits a valid card on Add Published Card | Say the card will be published, save it with its tags, the user as creator and no owner, and confirm | ✓ | `staff_can_add_a_published_card` |
 | Staff sends a different visibility to either page | Ignore it and use the page's own | ✓ | `submitted_visibility_is_ignored` |
 | Surrounding whitespace in text fields | Save the trimmed text | ✓ | `all_fields_are_saved_without_surrounding_whitespace` |
 | Omit criteria, LLM guidance and tags | Save empty strings and no tags | ✓ | `optional_fields_can_be_left_out` |
 | Omitted, blank or whitespace-only question or answer | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Omitted, blank or unrecognised length or grading type | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Form is rejected | Refill every valid field, including tags | ✓ | `rejected_card_keeps_what_was_typed` |
-| Request also sends an author, owner, deprecated flag, parent card or previous revision | Ignore them | ✓ | `undisplayed_fields_cannot_be_set_by_the_request` |
+| Request also sends a creator, owner, deprecated flag, parent card or previous revision | Ignore them | ✓ | `undisplayed_fields_cannot_be_set_by_the_request` |
 
 ## Browsing
 
@@ -115,11 +115,11 @@ References are in `CardAdminTests`.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Add a private card | Save the author, owner, visibility, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
+| Add a private card | Make the signed-in admin its creator, ignoring a submitted one, and save the owner, visibility, tags and every content and grading field | ✓ | `new_card_can_still_be_added` |
 | Change question, answer, grading type or criteria on an existing card | Offer no field and ignore submitted values | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change LLM guidance, tags or deprecated flag | Save | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
-| Change the author of an existing card | Show it read-only and ignore the submitted value | ✓ | `author_of_an_existing_card_cannot_be_changed` |
+| Change the creator of an existing card | Show it read-only and ignore the submitted value | ✓ | `creator_of_an_existing_card_cannot_be_changed` |
 | Add a published card without an owner | Save it | ✓ | `published_card_is_added_without_an_owner` |
 | Add a published card with an owner, or a private card without one | Report error and save nothing | ✓ | `published_card_is_added_without_an_owner` |
 | Change the owner of an existing card, private or published | Show it read-only and ignore the submitted value | ✓ | `owner_of_an_existing_card_cannot_be_changed` |
@@ -165,12 +165,12 @@ References are in `CardDataIntegrityTests` unless another class is given.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Delete a user who is a card's author or owner | Block the deletion | ✓ | `card_author_and_owner_cannot_be_deleted` |
-| Record co-authors on a card | Keep the author and list every co-author | ✓ | `card_can_credit_an_author_and_co_authors` |
+| Delete a user who is a card's creator or owner | Block the deletion | ✓ | `card_creator_and_owner_cannot_be_deleted` |
+| Record co-authors on a card | Keep the creator and list every co-author | ✓ | `card_can_credit_co_authors` |
 | Delete a user who is a card's co-author | Block the deletion | ✓ | `co_author_cannot_be_deleted` |
 | Delete a card with co-authors | Remove the credit and keep the users | ✓ | `deleting_a_card_keeps_its_co_authors` |
 | Record the same co-author on a card twice | Database rejects it | ✓ | `database_rejects_invalid_rows` |
-| Migrate cards created before owners were added | Keep the author and the card's decks, and leave the owner empty | ✓ | `CardOwnershipMigrationTests.existing_cards_keep_their_author_and_have_no_owner` |
+| Migrate cards created before owners were added | Make the author the creator, keep the card's decks, and leave the owner empty | ✓ | `CardOwnershipMigrationTests.existing_cards_keep_their_creator_and_have_no_owner` |
 | Create a card without giving a visibility | Make it private | ✓ | `new_cards_are_private` |
 | Save an existing card with a different visibility | Raise an error and keep the saved value | ✓ | `visibility_cannot_change_after_creation` |
 | Create a card | Start with no parent card or previous revision | ✓ | `new_cards_have_no_origin_or_history` |
@@ -178,7 +178,7 @@ References are in `CardDataIntegrityTests` unless another class is given.
 | Deprecate a published card | Leave its private copies unchanged | ✓ | `deprecating_a_published_card_leaves_its_copies_unchanged` |
 | Delete a published card that has private copies | Block the deletion | ✓ | `published_card_with_copies_cannot_be_deleted` |
 | Delete a card that has been replaced, alone or together with its replacement | Block the deletion until the replacement is gone | ✓ | `revisions_can_only_be_deleted_newest_first` |
-| Save an existing card with a different author, parent card or previous revision | Raise an error and keep the saved value | ✓ | `author_and_origin_cannot_change_after_creation` |
+| Save an existing card with a different creator, parent card or previous revision | Raise an error and keep the saved value | ✓ | `creator_and_origin_cannot_change_after_creation` |
 | Save an existing linked card with a different owner or deprecated flag | Save | ✓ | `other_fields_of_a_linked_card_can_change` |
 | Migrate cards created before visibility existed | Mark them published | ✓ | `CardOwnershipMigrationTests.existing_cards_are_published` |
 | Delete a tag | Keep its cards | ✓ | `deleting_a_tag_keeps_its_cards` |

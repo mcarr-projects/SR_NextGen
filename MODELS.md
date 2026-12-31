@@ -6,7 +6,7 @@ for permissions and workflow behavior.
 
 ```mermaid
 erDiagram
-    User ||--o{ Card : authors
+    User ||--o{ Card : creates
     User |o--o{ Card : owns
     User }o--o{ Card : co-authors
     User ||--o{ Deck : authors
@@ -77,7 +77,7 @@ sign-up, sign-in and user administration rules.
 ### Schema
 
 ```sql
-study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK NULL, visibility VARCHAR(9), parent_card_id BIGINT FK NULL, previous_revision_id BIGINT FK UNIQUE NULL, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_card      (id BIGINT PK, created_by_id BIGINT FK, owner_id BIGINT FK NULL, visibility VARCHAR(9), parent_card_id BIGINT FK NULL, previous_revision_id BIGINT FK UNIQUE NULL, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
 study_content_cardcoauthor (id BIGINT PK, card_id BIGINT FK, user_id BIGINT FK)
 study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
 study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
@@ -89,7 +89,7 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 
 | Foreign key | References | Django deletion behavior |
 | --- | --- | --- |
-| `Card.author_id` | `accounts.User.id` | `PROTECT` |
+| `Card.created_by_id` | `accounts.User.id` | `PROTECT` |
 | `Card.owner_id` | `accounts.User.id` | `PROTECT` |
 | `Card.parent_card_id` | `Card.id` | `PROTECT` |
 | `Card.previous_revision_id` | `Card.id` | `PROTECT` |
@@ -103,12 +103,12 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | `DeckCard.deck_id` | `Deck.id` | `CASCADE` |
 | `DeckCard.card_id` | `Card.id` | `CASCADE` |
 
-Django blocks deletion of a user who owns or authored a deck or a card, or who
-co-authored a card (see [Deck](#deck) for the reason decks are protected). It
-also blocks deletion of a published card that has private copies, and of a card
-that has been replaced. A chain of revisions can be deleted one card at a time,
-newest first. Deleting either end of a membership removes the join row and
-leaves the other end intact.
+Django blocks deletion of a user who owns or authored a deck, owns or created a
+card, or co-authored a card (see [Deck](#deck) for the reason decks are
+protected). It also blocks deletion of a published card that has private copies,
+and of a card that has been replaced. A chain of revisions can be deleted one
+card at a time, newest first. Deleting either end of a membership removes the
+join row and leaves the other end intact.
 
 | Table | Database constraint | Effect |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ and future edit paths must preserve this rule themselves.
 meant to stay the same through later edits. `previous_revision` names the card
 that an edit replaced. Keeping the old card leaves past reviews attached to the
 exact content reviewed. An imported copy is meant to keep the published card's
-author, with the importing user as owner. For example, a user imports card 100
+credits, with the importing user as creator and owner. For example, a user imports card 100
 as card 200, then edits it once:
 
 | Card | Visibility | `parent_card` | `previous_revision` | Deprecated |
@@ -166,7 +166,7 @@ a new revision at the end of the line. There is no separate version table.
 Independent variations are copies, linked through `parent_card`.
 
 **Visibility, origin and history are fixed at creation.** `Card.save()` raises
-an error if an existing card's author, visibility, `parent_card` or
+an error if an existing card's creator, visibility, `parent_card` or
 `previous_revision` has changed, so history cannot be rearranged.
 `QuerySet.update()` and `bulk_update()` skip this check, so do not use them on
 those fields.
@@ -177,7 +177,7 @@ does not.
 
 **Some rules span rows and are left to application code.** A check constraint
 sees only one row. The database therefore accepts a parent card that is not
-published, a replacement whose author, owner, visibility or parent differs from
+published, a replacement whose owner, visibility or parent differs from
 its predecessor's, and an active card that has already been replaced. Code that
 sets these fields must prevent all three.
 
@@ -194,24 +194,25 @@ flag makes the card visible again in every deck that still links to it. Admin
 deletion remains possible and removes those links, so use deprecation for
 routine retirement.
 
-**Every card has an author, and a private card has an owner.** The author wrote
-the card. It is set at creation and never changes, so credit can be given if
-users publish decks later, and content sent to an LLM can be traced to the
-person who wrote it. The owner is the user whose private card it is. Through
-ordinary card creation, the creator starts as both author and owner.
-Administrators adding a private card in the admin choose each explicitly, and
-can choose different users. The admin makes both read-only on existing cards. A
-new owner would leave the card in the previous owner's decks.
+**Every card has a creator, and a private card has an owner.** `created_by` is
+the user whose action created that row, including a later revision or an imported
+copy. It is set at creation and never changes, even in the admin, so it is a
+record of origin and not a credit for the content. Cards from before the field
+was renamed keep the user recorded as their author. The owner is the user whose
+private card it is. Through ordinary card creation, the creator is also the
+owner. In the admin, the signed-in administrator becomes the creator and chooses
+the owner, who can be someone else. The owner is read-only on existing cards,
+because a new owner would leave the card in the previous owner's decks.
 
 **Co-authors share credit on published cards.** If someone edits a card and it
-is republished, both that person and the author should be credited. The author
-never changes, so `CardCoAuthor` records everyone else who contributed to the
+is republished, both that person and the original writer should be credited. The
+creator never changes, so `CardCoAuthor` records everyone else who contributed to the
 published content. Nothing adds co-authors yet. Staff edits to a published
 card, and republishing an edited card, are meant to add them. Editing a private
-card is meant to leave its owner, author and co-authors unchanged, because its
+card is meant to leave its owner and co-authors unchanged, because its
 revision history already records the edit. Copies and later revisions are meant
-to keep the existing list. The database accepts a card's own author as a
-co-author, so the code that adds them must skip the author.
+to keep the existing list. The database accepts a card's own creator as a
+co-author, so the code that adds them must skip the creator.
 
 **Card visibility is enforced separately from deck visibility.**
 `Card.objects.visible_to(user)` returns published cards plus the user's own.

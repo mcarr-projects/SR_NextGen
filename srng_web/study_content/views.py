@@ -50,7 +50,7 @@ class BaseCardCreateView(LoginRequiredMixin, CreateView):
         return super().get_context_data(browse_url=browse_url, **kwargs)
 
     def form_valid(self,form):
-        form.instance.author = self.request.user
+        form.instance.created_by = self.request.user
         form.instance.visibility = self.card_visibility
         if self.card_visibility == Card.Visibility.PRIVATE:
             form.instance.owner = self.request.user
