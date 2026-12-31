@@ -14,7 +14,8 @@ class CardAdmin(admin.ModelAdmin):
     # Visibility stays read-only until private cards are actually hidden from
     # other users. Setting it now would promise privacy that doesn't exist.
     readonly_fields = (
-        'visibility', 'parent_card', 'previous_revision', 'created_at', 'updated_at',
+        'co_authors', 'visibility', 'parent_card', 'previous_revision',
+        'created_at', 'updated_at',
     )
     autocomplete_fields = ('tags',)
 
