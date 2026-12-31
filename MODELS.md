@@ -53,6 +53,9 @@ access remains unapproved. The former `approval_status` field became
 Django defines four choices for `ai_approval_status` — `unapproved` (default),
 `pending`, `approved` and `rejected`. No Django AI feature checks this field yet.
 
+See the [accounts matrix](srng_web/test_matrices/accounts/accounts.md) for
+sign-up, sign-in and user administration rules.
+
 [Account model definitions](srng_web/accounts/models.py)
 
 ## study_content
@@ -78,7 +81,8 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | `DeckCard.deck_id` | `Deck.id` | `CASCADE` |
 | `DeckCard.card_id` | `Card.id` | `CASCADE` |
 
-Django blocks deletion of a user who still owns a deck or authored a card.
+Django blocks deletion of a user who still owns a deck or authored a card
+(see [Deck](#deck) for the reason decks are protected).
 Deleting either end of a membership removes the join row and leaves the other
 end intact.
 
@@ -143,6 +147,10 @@ collection it is. Visibility determines whether the deck is offered to other
 users. New decks default to `published`. A private deck limits access to the
 collection. Its cards retain their own authors and remain visible in the card
 browser under the usual filters.
+
+**Deleting a user must not delete their decks.** Other people may be using
+them. `PROTECT` blocks the deletion, whereas `CASCADE` would remove the
+decks along with their owner.
 
 See the [deck management matrix](srng_web/test_matrices/study_content/decks.md)
 for who can create, view or change each kind of deck.

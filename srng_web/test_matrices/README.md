@@ -10,6 +10,8 @@ This makes omissions easier to spot.
   covering access, creation, validation and card membership.
 - **Study content** · [Cards and their tags](study_content/cards.md) — creation,
   browsing, deprecation, admin rules and tagging. Tag tests are in `test_tags.py`.
+- **Accounts** · [Accounts](accounts/accounts.md) — sign-up, sign-in, passwords
+  and user administration.
 
 ## Where to put a matrix
 
