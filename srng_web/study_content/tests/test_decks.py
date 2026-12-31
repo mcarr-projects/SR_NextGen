@@ -149,12 +149,12 @@ class DeckAccessTests(DeckTestCase):
                 self.client.force_login(user)
                 self.assert_deck_unchanged_by_edits(404)
 
-    def test_private_deck_does_not_hide_its_cards_from_the_card_browser(self):
+    def test_private_deck_does_not_hide_its_cards_from_published_cards(self):
         self.make_private()
         card = self.make_card("Private deck question")
         self.deck.cards.add(card)
-        self.client.force_login(self.other)
-        response = self.client.get(reverse("study_content:card_browse"))
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("study_content:published_cards"))
         self.assertContains(response, "Private deck question")
 
 

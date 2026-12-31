@@ -55,7 +55,7 @@ from the Access table is given.
 | Other views published deck | Show only member cards | ✓ | R |
 | Other views published deck | Hide edit forms | ✓ | R |
 | Non-staff author views own published deck | Hide edit forms | ✓ | O |
-| Other opens the card browser | Still shows published cards from a private deck | ✓ | `DeckAccessTests.private_deck_does_not_hide_its_cards_from_the_card_browser` |
+| Staff opens Published Cards | Still shows published cards from a private deck | ✓ | `DeckAccessTests.private_deck_does_not_hide_its_cards_from_published_cards` |
 | Authorised editor posts missing or unknown action with a valid card and name | Return 400 | ✓ | `missing_or_unknown_action_is_rejected` |
 | Same missing or unknown action | Leave name and membership unchanged | ✓ | `missing_or_unknown_action_is_rejected` |
 | Markup in deck name | Display it literally on list and detail | ✓ | `html_like_text_is_escaped` |

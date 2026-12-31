@@ -1,28 +1,58 @@
 from django.contrib import messages
-from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.db.models.functions import Lower
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
-from django.urls import reverse_lazy
+from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import CreateView, DetailView, ListView
 from .forms import CardCreationForm, DeckCardsForm, DeckNameForm
 from .models import Card, Deck, Tag, normalize_tag_name
 
-class CardCreateView(LoginRequiredMixin, CreateView):
+class StaffRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """Send signed-out visitors to log in, and refuse other non-staff users."""
+
+    def test_func(self):
+        return self.request.user.is_staff
+
+class YourCards:
+    """The user's own private cards."""
+
+    card_visibility = Card.Visibility.PRIVATE
+    page_title = 'Your Cards'
+    page_url_name = 'study_content:card_browse'
+    add_title = 'Add Card'
+    add_url_name = 'study_content:add_card'
+
+class PublishedCards(StaffRequiredMixin):
+    """Every published card, managed by staff."""
+
+    card_visibility = Card.Visibility.PUBLISHED
+    page_title = 'Published Cards'
+    page_url_name = 'study_content:published_cards'
+    add_title = 'Add Published Card'
+    add_url_name = 'study_content:add_published_card'
+
+class BaseCardCreateView(LoginRequiredMixin, CreateView):
+    """Add a card. The page, not the form, decides whether it is published."""
+
     form_class = CardCreationForm
     template_name = 'study_content/add_card.html'
-    success_url = reverse_lazy('study_content:add_card')
 
-    def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), 'user': self.request.user}
+    def get_success_url(self):
+        return reverse(self.add_url_name)
+
+    def get_context_data(self, **kwargs):
+        browse_url = reverse(self.page_url_name)
+        return super().get_context_data(browse_url=browse_url, **kwargs)
 
     def form_valid(self,form):
         form.instance.author = self.request.user
-        if form.instance.visibility == Card.Visibility.PRIVATE:
+        form.instance.visibility = self.card_visibility
+        if self.card_visibility == Card.Visibility.PRIVATE:
             form.instance.owner = self.request.user
 
         with transaction.atomic():
@@ -32,7 +62,15 @@ class CardCreateView(LoginRequiredMixin, CreateView):
         messages.success(self.request, 'Card Created')
         return response
 
-class CardBrowseView(LoginRequiredMixin, ListView):
+class CardCreateView(YourCards, BaseCardCreateView):
+    pass
+
+class PublishedCardCreateView(PublishedCards, BaseCardCreateView):
+    pass
+
+class BaseCardBrowseView(LoginRequiredMixin, ListView):
+    """List one kind of card, with tag choices taken from the same cards."""
+
     model = Card
     template_name = 'study_content/card_browser.html'
     context_object_name = 'cards'
@@ -41,12 +79,21 @@ class CardBrowseView(LoginRequiredMixin, ListView):
     def show_deprecated(self):
         return self.request.GET.get('show_deprecated') == '1'
 
+    def get_page_cards(self):
+        """The cards on this page before any tag is selected."""
+        cards = Card.objects.filter(visibility=self.card_visibility)
+        if self.card_visibility == Card.Visibility.PRIVATE:
+            cards = cards.filter(owner=self.request.user)
+        if not self.show_deprecated:
+            cards = cards.filter(is_deprecated=False)
+        return cards
+
     @cached_property
     def selected_tags(self):
         """Requested tag names mapped to their tags, or None if unknown.
 
-        A tag the user can't see counts as unknown, so the page doesn't
-        confirm that it exists.
+        A tag that no card on this page has counts as unknown, so the page
+        doesn't confirm that it exists.
 
         Names match as they do when a card is created, so case and spacing
         don't matter, and are listed as the tag is spelled.
@@ -54,18 +101,12 @@ class CardBrowseView(LoginRequiredMixin, ListView):
         selected = {}
         for name in self.request.GET.getlist('tag'):
             name = normalize_tag_name(name)
-            tag = Tag.objects.visible_to(self.request.user).matching(name).first()
+            tag = Tag.objects.used_on(self.get_page_cards()).matching(name).first()
             selected[tag.name if tag else name] = tag
         return selected
 
     def get_queryset(self):
-        cards = Card.objects.visible_to(self.request.user).prefetch_related(
-            'tags',
-        ).order_by('id')
-
-        if not self.show_deprecated:
-            cards = cards.filter(is_deprecated=False)
-
+        cards = self.get_page_cards().prefetch_related('tags').order_by('id')
         for tag in self.selected_tags.values():
             if tag is None:
                 return cards.none()
@@ -75,12 +116,18 @@ class CardBrowseView(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        for card in context['cards']:
-            card.can_deprecate = card.can_be_managed_by(self.request.user)
-        context['tags'] = Tag.objects.visible_to(self.request.user).order_by('name')
+        context['tags'] = Tag.objects.used_on(self.get_page_cards()).order_by('name')
         context['selected_tags'] = list(self.selected_tags)
         context['show_deprecated'] = self.show_deprecated
+        context['page_url'] = reverse(self.page_url_name)
+        context['add_url'] = reverse(self.add_url_name)
         return context
+
+class CardBrowseView(YourCards, BaseCardBrowseView):
+    pass
+
+class PublishedCardBrowseView(PublishedCards, BaseCardBrowseView):
+    pass
 
 class CardDeprecateView(LoginRequiredMixin, DetailView):
     """Confirm (GET) and deprecate (POST) a card.
@@ -100,13 +147,21 @@ class CardDeprecateView(LoginRequiredMixin, DetailView):
             raise PermissionDenied
         return card
 
+    def get_browse_url(self):
+        """The page that lists this kind of card."""
+        published = self.object.visibility == Card.Visibility.PUBLISHED
+        return reverse((PublishedCards if published else YourCards).page_url_name)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(browse_url=self.get_browse_url(), **kwargs)
+
     def post(self, request, *args, **kwargs):
-        card = self.get_object()
+        self.object = card = self.get_object()
         if not card.is_deprecated:
             card.is_deprecated = True
             card.save(update_fields=['is_deprecated', 'updated_at'])
         messages.success(request, 'Card Deprecated')
-        return redirect('study_content:card_browse')
+        return redirect(self.get_browse_url())
 
 def save_deck(form):
     """Save a deck name form, reporting a duplicate name as a form error.

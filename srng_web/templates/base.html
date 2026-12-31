@@ -11,8 +11,10 @@
     <header>
         <nav>
             <p><a href="{% url 'home' %}">Home</a></p>
-            <p><a href="{% url 'study_content:add_card' %}">Add Card</a></p>
-            <p><a href="{% url 'study_content:card_browse' %}">View Cards</a></p>
+            <p><a href="{% url 'study_content:card_browse' %}">Your Cards</a></p>
+            {% if user.is_staff %}
+            <p><a href="{% url 'study_content:published_cards' %}">Published Cards</a></p>
+            {% endif %}
             <p><a href="{% url 'study_content:manage_decks' %}">Manage Decks</a></p>
         </nav>
     </header>

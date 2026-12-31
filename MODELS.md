@@ -187,7 +187,7 @@ apply those criteria without changing the standard. It stays editable, as do
 tags. Optional grading text uses an empty string for an omitted value.
 
 **Deprecation preserves the card and its relationships.** Setting
-`is_deprecated` hides the card from decks and from the default browser view. A
+`is_deprecated` hides the card from decks and from the default card lists. A
 private card's owner can still find it by showing deprecated cards, and so can
 staff for a published card. Existing tag and deck links remain. Clearing the
 flag makes the card visible again in every deck that still links to it. Admin
@@ -215,16 +215,18 @@ co-author, so the code that adds them must skip the author.
 
 **Card visibility is enforced separately from deck visibility.**
 `Card.objects.visible_to(user)` returns published cards plus the user's own.
-Use it for every query behind a normal page. Staff get no exception for other
-users' private cards, which they can reach only through the admin.
+Use it, or a narrower filter, for every query behind a normal page. Your Cards
+lists only the user's own private cards, and Published Cards, for staff, lists
+only published ones. Staff get no exception for other users' private cards,
+which they can reach only through the admin.
 
 **Cards are private unless staff publish them.** Users are meant to study only
 their own private cards. Published cards are source material to import. New
-cards default to `private`, and only staff can choose `published`, when they
-create the card. Visibility never changes afterwards, because making a
-published card private would break the copies that name it as their parent.
-Content moves between the two only by being copied. Cards that existed before
-the field was added are published because everyone could already see them.
+cards default to `private`. Only staff can create published cards, on a
+separate page. Visibility never changes afterwards, because making a published
+card private would break the copies that name it as their parent. Content moves
+between the two only by being copied. Cards that existed before the field was
+added are published because everyone could already see them.
 
 **A published card has no owner.** After publishing, a user's only connection
 to a card is the recorded authorship. Staff manage published cards through
@@ -239,10 +241,11 @@ administrator's own account.
 **Tags share one vocabulary across users.** A tag has no owner. PostgreSQL's
 `LOWER()` determines whether two names match. Use `Tag.objects.matching()` for
 lookups so application queries and the unique index agree even when Python and
-PostgreSQL handle Unicode case differently. The card browser offers and
-recognizes only tags on cards the user can see, because a tag's name could
-reveal something about a private card. One small leak remains: entering a tag
-that someone else already created shows that person's capitalization.
+PostgreSQL handle Unicode case differently. Each card page offers and
+recognizes only tags on the cards it lists, so every choice is relevant and a
+tag's name can't reveal something about another user's private card. One small
+leak remains: entering a tag that someone else already created shows that
+person's capitalization.
 
 **Display formatting is separate from uniqueness.** `normalize_tag_name()`
 collapses whitespace and uppercases the first letter of each word, leaving the

@@ -1,16 +1,18 @@
 {% extends 'base.html' %}
 
-{% block title %}Add Card{% endblock %}
+{% block title %}{{ view.add_title }}{% endblock %}
 
 {% block content %}
-<h1> Add Card </h1>
+<h1>{{ view.add_title }}</h1>
 
 {% for message in messages %}
 <p>{{ message }}</p>
 {% endfor %}
 
-{% if not user.is_staff %}
+{% if view.card_visibility == 'private' %}
 <p>Your cards are private. Other users can't see them.</p>
+{% else %}
+<p>This card will be published. You can't make it private later.</p>
 {% endif %}
 
 <form method="post">
@@ -18,4 +20,6 @@
     {{ form.as_p }}
     <button type="submit">Save Card</button>
 </form>
+
+<p><a href="{{ browse_url }}">Back to {{ view.page_title }}</a></p>
 {% endblock %}

@@ -8,18 +8,21 @@ the `test_` prefix.
 
 ## Access
 
+Your Cards lists the user's own private cards. Published Cards is a staff page.
 Owner and Other are non-staff, and Staff don't own the card. Other includes a
 card's author when they don't own it. Published cards have no owner. Check each
 write by direct POST.
 
 | Action | Staff | Owner | Other | Anonymous |
 | --- | --- | --- | --- | --- |
-| Browse an active published card | Allow ✓ B | — | Allow ✓ B | Login ✓ BA |
-| Browse a deprecated published card | Allow ✓ W | — | Hidden ✓ W | Login ✓ BA |
-| Browse a private card, active or deprecated | Hidden ✓ V | Allow ✓ V | Hidden ✓ V | Login ✓ BA |
-| See a tag used only on a private card | Hidden ✓ T | Allow ✓ T | Hidden ✓ T | Login ✓ BA |
-| See authors' emails in the browser | Hidden ✓ E | Hidden ✓ E | Hidden ✓ E | — |
-| See the Deprecate link on an active published card | Show ✓ S | — | Hidden ✓ L | — |
+| Open Your Cards or add a private card | Allow ✓ Y C | Allow ✓ Y C | Allow ✓ Y | Login ✓ BA CA |
+| See a private card in Your Cards, active or deprecated | Hidden ✓ Y | Show ✓ Y | Hidden ✓ Y | — |
+| See a published card in Your Cards | Hidden ✓ Y | — | Hidden ✓ Y | — |
+| Open Published Cards | Allow ✓ B | — | 403 ✓ BN | Login ✓ BA |
+| Add a published card | Allow ✓ P | — | 403 ✓ PN | Login ✓ CA |
+| See a tag used only on a private card | Hidden ✓ T | Show ✓ T | Hidden ✓ T | — |
+| See authors' emails on the card pages | Hidden ✓ E | Hidden ✓ E | — | — |
+| See the Deprecate link on an active published card | Show ✓ S | — | — | — |
 | See the Deprecate link on an active private card | — | Show ✓ L | — | — |
 | Open the deprecation page or deprecate, published card | Allow ✓ S | — | 403 ✓ R | Login ✓ DA |
 | Open the deprecation page or deprecate, private card | 404 ✓ N | Allow ✓ G D | 404 ✓ N | Login ✓ DA |
@@ -27,14 +30,18 @@ write by direct POST.
 
 **Login** redirects to the login page with a return URL and changes nothing.
 
-- **B** `CardBrowserTests.everyone_sees_every_authors_published_cards_oldest_first`
-- **W** `CardBrowserTests.deprecated_published_cards_are_shown_only_to_staff`
-- **V** `CardBrowserTests.private_cards_are_shown_only_to_their_owner`
-- **T** `CardBrowserTests.tags_used_only_on_hidden_cards_are_not_revealed`
+- **Y** `CardBrowserTests.your_cards_shows_only_the_users_own_private_cards`
+- **B** `CardBrowserTests.published_cards_shows_staff_every_published_card`
+- **BN** `CardBrowserTests.non_staff_users_cannot_open_published_cards`
 - **BA** `CardBrowserTests.anonymous_visitor_is_redirected_to_login`
+- **T** `CardBrowserTests.requesting_a_tag_from_another_page_does_not_reveal_it`
 - **E** `CardBrowserTests.author_emails_are_not_shown`
+- **C** `CardCreationTests.signed_in_user_can_save_a_card`
+- **P** `CardCreationTests.staff_can_add_a_published_card`
+- **PN** `CardCreationTests.non_staff_users_cannot_add_a_published_card`
+- **CA** `CardCreationTests.anonymous_visitor_is_redirected_to_login`
 - **S** `CardDeprecationTests.staff_can_deprecate_another_users_published_card`
-- **L** `CardDeprecationTests.link_is_shown_only_to_users_who_can_deprecate_the_card`
+- **L** `CardDeprecationTests.link_is_shown_to_the_owner`
 - **G** `CardDeprecationTests.get_asks_for_confirmation_without_deprecating`
 - **R** `CardDeprecationTests.non_staff_users_cannot_deprecate_a_published_card`
 - **N** `CardDeprecationTests.another_users_private_card_is_not_found`
@@ -49,12 +56,9 @@ References are in `CardCreationTests`.
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Anonymous GET or POST | Redirect to login and save nothing | ✓ | `anonymous_visitor_is_redirected_to_login` |
-| Staff or non-staff user submits a valid card | Save an active, private card, make the creator its author and owner, and confirm | ✓ | `signed_in_user_can_save_a_card` |
-| Staff opens the form | Offer visibility, set to private | ✓ | `staff_can_publish_a_new_card` |
-| Staff chooses published | Publish the card with the creator as author and no owner | ✓ | `staff_can_publish_a_new_card` |
-| Staff submits no visibility or an unrecognised one | Report error and save nothing | ✓ | `staff_must_choose_a_valid_visibility` |
-| Non-staff user opens the form | Say the card will be private and offer no visibility | ✓ | `non_staff_users_cannot_publish_a_card` |
-| Non-staff user submits `published` anyway | Save the card as private | ✓ | `non_staff_users_cannot_publish_a_card` |
+| Staff or non-staff user submits a valid card on Add Card | Say the card is private, save it active and private, make the creator its author and owner, and confirm | ✓ | `signed_in_user_can_save_a_card` |
+| Staff submits a valid card on Add Published Card | Say the card will be published, save it with its tags, the creator as author and no owner, and confirm | ✓ | `staff_can_add_a_published_card` |
+| Staff sends a different visibility to either page | Ignore it and use the page's own | ✓ | `submitted_visibility_is_ignored` |
 | Surrounding whitespace in text fields | Save the trimmed text | ✓ | `all_fields_are_saved_without_surrounding_whitespace` |
 | Omit criteria, LLM guidance and tags | Save empty strings and no tags | ✓ | `optional_fields_can_be_left_out` |
 | Omitted, blank or whitespace-only question or answer | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
@@ -68,16 +72,18 @@ References are in `CardBrowserTests` unless another class is given.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Signed-in home page | Links to View Cards and Add Card | ✓ | `navigation_links_to_card_pages` |
+| Signed-in navigation | Link to Your Cards, and to Published Cards for staff only | ✓ | `navigation_and_pages_link_to_card_pages` |
+| Open either card page | Link to its own page for adding a card | ✓ | `navigation_and_pages_link_to_card_pages` |
 | Card details in the page source | Include its content, length, grading fields, tags, visibility and ID | ✓ | `page_includes_each_cards_details` |
 | Select one tag | Show only cards with that tag | ✓ | `selected_tags_must_all_match` |
 | Select several tags | Show only cards with all of them | ✓ | `selected_tags_must_all_match` |
 | Request a tag with different case or spacing | Match it as tag entry does and show the tag's own spelling | ✓ | `tag_filter_ignores_case_and_spacing` |
 | Request the same tag in two cases | Select it once | ✓ | `tag_requested_in_two_cases_is_selected_once` |
 | Request an unknown tag, alone or with a known one | Show no cards and say so | ✓ | `unknown_tag_matches_no_cards` |
-| Tag choices | List each tag on a visible card once, sorted by name | ✓ | `tag_choices_are_sorted_by_name` |
-| Tag used only on cards the user can't see, or on none | Don't offer it | ✓ | T |
-| Request a tag used only on cards the user can't see | Treat it as unknown and don't show its real spelling | ✓ | T |
+| Tag choices | List each tag once, sorted by name | ✓ | `tag_choices_are_sorted_by_name` |
+| Tag used only on cards the page doesn't list, or on none | Don't offer it | ✓ | `tag_choices_come_only_from_the_cards_on_the_page` |
+| Tag used only on deprecated cards | Offer it only while deprecated cards are shown | ✓ | `tag_choices_come_only_from_the_cards_on_the_page` |
+| Request a tag used only on cards the page doesn't list | Treat it as unknown and don't show its real spelling | ✓ | T |
 | Default view | Hide deprecated cards | ✓ | `CardDeprecationTests.browse_hides_deprecated_cards_unless_asked` |
 | Show deprecated cards | Include and label them | ✓ | `CardDeprecationTests.browse_hides_deprecated_cards_unless_asked` |
 | Show deprecated cards with a tag selected | Apply both filters | ✓ | `CardDeprecationTests.deprecated_filter_combines_with_tags` |
@@ -95,9 +101,10 @@ References are in `CardDeprecationTests` unless another class is given.
 | --- | --- | --- | --- |
 | Open the deprecation page | Show the question, a warning and a button, and leave the card active | ✓ | G |
 | Confirm | Keep the card, hide it from the default view and confirm | ✓ | D |
+| Staff confirms for a published card | Return to Published Cards | ✓ | S |
 | Confirm | Keep the card's tags | ✓ | `CardDataIntegrityTests.deprecation_keeps_tags` |
 | GET for a card that is already deprecated | Say so, offer no button and leave the card, its tags and its decks unchanged | ✓ | `get_for_a_deprecated_card_offers_no_button` |
-| POST for a card that is already deprecated | Redirect to the browser and leave the card, its updated time, tags and decks unchanged | ✓ | `post_for_a_deprecated_card_changes_nothing` |
+| POST for a card that is already deprecated | Redirect to Your Cards and leave the card, its updated time, tags and decks unchanged | ✓ | `post_for_a_deprecated_card_changes_nothing` |
 | Owner or staff browses a deprecated card | Hide its Deprecate link | ✓ | `link_is_hidden_on_deprecated_cards` |
 | GET or POST for an unknown card | 404 | ✓ | `unknown_card_is_not_found` |
 | Markup in the question | Display it literally on the deprecation page | ✓ | `CardHtmlEscapingTests.html_like_card_text_is_escaped` |
