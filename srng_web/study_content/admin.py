@@ -11,7 +11,9 @@ class CardAdmin(admin.ModelAdmin):
     list_display = ('id', 'question', 'owner', 'length', 'grading_type', 'is_deprecated')
     list_filter = ('length', 'grading_type', 'is_deprecated')
     search_fields = ('question', 'answer')
-    readonly_fields = ('created_at', 'updated_at')
+    # Visibility stays read-only until private cards are actually hidden from
+    # other users. Setting it now would promise privacy that doesn't exist.
+    readonly_fields = ('visibility', 'created_at', 'updated_at')
     autocomplete_fields = ('tags',)
 
     # Editing these would contaminate completed and scheduled reviews, so they
