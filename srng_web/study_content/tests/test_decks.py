@@ -26,7 +26,8 @@ class DeckTestCase(TestCase):
     def make_card(self, question, **kwargs):
         return Card.objects.create(**{
             "author": self.author, "owner": self.author, "question": question,
-            "answer": "A", "grading_type": "binary", **kwargs,
+            "answer": "A", "grading_type": "binary", "visibility": "published",
+            **kwargs,
         })
 
     def post_cards(self, action, *cards):
@@ -271,6 +272,16 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
                     self.assertContains(response, text)
                 self.assertNotContains(response, "<b>Deck</b>")
                 self.assertNotContains(response, "<img")
+
+    def test_admin_can_filter_decks_by_owner(self):
+        admin = get_user_model().objects.create_superuser(email="admin@example.com")
+        Deck.objects.create(owner=admin, name="Biology")
+        self.client.force_login(admin)
+        response = self.client.get(
+            reverse("admin:study_content_deck_changelist"),
+            {"owner__id__exact": self.owner.pk},
+        )
+        self.assertEqual(list(response.context["cl"].queryset), [self.deck])
 
     def test_admin_can_view_a_deck_and_reports_duplicate_names(self):
         admin = get_user_model().objects.create_superuser(email="admin@example.com")

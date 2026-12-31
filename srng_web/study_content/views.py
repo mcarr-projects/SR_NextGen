@@ -17,6 +17,9 @@ class CardCreateView(LoginRequiredMixin, CreateView):
     template_name = 'study_content/add_card.html'
     success_url = reverse_lazy('study_content:add_card')
 
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), 'user': self.request.user}
+
     def form_valid(self,form):
         form.instance.author = self.request.user
         form.instance.owner = self.request.user

@@ -58,6 +58,7 @@ from the Access table is given.
 | Same missing or unknown action | Leave name and membership unchanged | ✓ | `missing_or_unknown_action_is_rejected` |
 | Markup in deck name | Display it literally on list and detail | ✓ | `html_like_text_is_escaped` |
 | Markup in card question | Display it literally in both editor lists and the read-only list | ✓ | `html_like_text_is_escaped` |
+| Admin filters the deck list by owner | List only that owner's decks | ✓ | `admin_can_filter_decks_by_owner` |
 | Admin opens deck and submits duplicate name for same owner | Show deck, then report case-insensitive duplicate | ✓ | `admin_can_view_a_deck_and_reports_duplicate_names` |
 
 ## Names and membership
