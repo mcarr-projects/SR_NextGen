@@ -8,7 +8,7 @@ class TagAdmin(admin.ModelAdmin):
 
 @admin.register(Card)
 class CardAdmin(admin.ModelAdmin):
-    list_display = ('id', 'question', 'owner', 'length', 'grading_type', 'is_deprecated')
+    list_display = ('id', 'question', 'author', 'owner', 'length', 'grading_type', 'is_deprecated')
     list_filter = ('length', 'grading_type', 'is_deprecated')
     search_fields = ('question', 'answer')
     # Visibility stays read-only until private cards are actually hidden from
@@ -16,9 +16,10 @@ class CardAdmin(admin.ModelAdmin):
     readonly_fields = ('visibility', 'created_at', 'updated_at')
     autocomplete_fields = ('tags',)
 
-    # Editing these would contaminate completed and scheduled reviews, so they
-    # can only be set when a card is created.
-    locked_fields = ('question', 'answer', 'grading_type', 'grading_criteria')
+    # These can only be set when a card is created. Editing the content would
+    # contaminate completed and scheduled reviews, and the author is a permanent
+    # record of who wrote the card.
+    locked_fields = ('author', 'question', 'answer', 'grading_type', 'grading_criteria')
 
     def get_readonly_fields(self, request, obj=None):
         readonly_fields = super().get_readonly_fields(request, obj)
