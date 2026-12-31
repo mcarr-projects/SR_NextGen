@@ -101,5 +101,5 @@
 </ul>
 {% endif %}
 
-<p><a href="{% url 'study_content:manage_decks' %}">Back to decks</a></p>
+<p><a href="{% url list_page.page_url_name %}">Back to {{ list_page.page_title }}</a></p>
 {% endblock %}

@@ -20,9 +20,10 @@ class DeckTestCase(TestCase):
         # Has no connection to the deck or any card.
         self.other = User.objects.create(email="other@example.com")
         self.author = User.objects.create(email="author@example.com")
-        self.deck = Deck.objects.create(author=self.owner, name="Geography")
+        self.deck = self.publish_deck("Geography")
         self.card = self.make_card("First question")
-        self.manage_url = reverse("study_content:manage_decks")
+        self.your_url = reverse("study_content:manage_decks")
+        self.published_url = reverse("study_content:published_decks")
         self.deck_url = reverse("study_content:deck_detail", args=[self.deck.pk])
         self.client.force_login(self.staff)
 
@@ -30,6 +31,11 @@ class DeckTestCase(TestCase):
         return Card.objects.create(**{
             "author": self.author, "question": question, "answer": "A",
             "grading_type": "binary", "visibility": "published", **kwargs,
+        })
+
+    def publish_deck(self, name, **kwargs):
+        return Deck.objects.create(**{
+            "author": self.owner, "name": name, "visibility": "published", **kwargs,
         })
 
     def make_private(self):
@@ -68,32 +74,51 @@ class DeckAccessTests(DeckTestCase):
                 self.assertEqual(self.deck.name, "Geography")
                 self.assertEqual(list(self.deck.cards.all()), [used])
 
-    def test_list_shows_everyones_published_decks_sorted_by_name(self):
-        algebra = Deck.objects.create(author=self.owner, name="algebra")
-        biology = Deck.objects.create(author=self.other, name="Biology")
-        for user in (self.staff, self.owner, self.other):
-            with self.subTest(user=user.email):
-                self.client.force_login(user)
-                response = self.client.get(self.manage_url)
-                self.assertEqual(
-                    list(response.context["decks"]), [algebra, biology, self.deck],
-                )
+    def test_published_decks_shows_staff_every_published_deck_sorted_by_name(self):
+        algebra = self.publish_deck("algebra")
+        biology = self.publish_deck("Biology", author=self.other)
+        Deck.objects.create(author=self.staff, owner=self.staff, name="Mine")
+        response = self.client.get(self.published_url)
+        self.assertEqual(
+            list(response.context["decks"]), [algebra, biology, self.deck],
+        )
 
-    def test_private_deck_is_visible_only_to_owner_and_staff(self):
+    def test_non_staff_users_cannot_use_published_decks(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.published_url).status_code, 403)
+        response = self.client.post(self.published_url, {"name": "History"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Deck.objects.get(), self.deck)
+
+    def test_your_decks_shows_only_the_users_own_private_decks(self):
         self.make_private()
         Deck.objects.filter(pk=self.deck.pk).update(author=self.author)
-        for user, visible in (
-            (self.owner, True), (self.staff, True), (self.author, False),
-            (self.other, False),
+        algebra = Deck.objects.create(
+            author=self.owner, owner=self.owner, name="algebra",
+        )
+        staff_deck = Deck.objects.create(
+            author=self.staff, owner=self.staff, name="Biology",
+        )
+        self.publish_deck("History")
+        for user, expected in (
+            (self.owner, [algebra, self.deck]), (self.staff, [staff_deck]),
+            (self.author, []), (self.other, []),
+        ):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                response = self.client.get(self.your_url)
+                self.assertEqual(list(response.context["decks"]), expected)
+
+    def test_private_deck_can_be_opened_only_by_its_owner(self):
+        self.make_private()
+        Deck.objects.filter(pk=self.deck.pk).update(author=self.author)
+        for user, status_code in (
+            (self.owner, 200), (self.staff, 404), (self.author, 404), (self.other, 404),
         ):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
                 self.assertEqual(
-                    self.deck in self.client.get(self.manage_url).context["decks"],
-                    visible,
-                )
-                self.assertEqual(
-                    self.client.get(self.deck_url).status_code, 200 if visible else 404,
+                    self.client.get(self.deck_url).status_code, status_code,
                 )
 
     def test_staff_can_rename_a_published_deck(self):
@@ -105,15 +130,6 @@ class DeckAccessTests(DeckTestCase):
             (self.deck.name, self.deck.author, self.deck.owner),
             ("World Geography", self.owner, None),
         )
-
-    def test_staff_can_rename_and_empty_another_users_private_deck(self):
-        self.make_private()
-        self.deck.cards.add(self.card)
-        self.post_cards("remove", self.card)
-        self.assertFalse(self.deck.cards.exists())
-        self.rename("World Geography")
-        self.deck.refresh_from_db()
-        self.assertEqual(self.deck.name, "World Geography")
 
     def test_non_staff_author_can_view_but_not_edit_a_published_deck(self):
         self.client.force_login(self.owner)
@@ -127,6 +143,7 @@ class DeckAccessTests(DeckTestCase):
         self.assertContains(self.client.get(self.deck_url), "Add Selected Cards")
         self.post_cards("add", card)
         self.assertEqual(list(self.deck.cards.all()), [card])
+        self.assertContains(self.client.get(self.your_url), "(1 card)")
         self.post_cards("remove", card)
         self.assertFalse(self.deck.cards.exists())
         self.rename("My Geography")
@@ -143,10 +160,10 @@ class DeckAccessTests(DeckTestCase):
         self.assertNotContains(response, "<form")
         self.assert_deck_unchanged_by_edits(403)
 
-    def test_non_staff_users_cannot_edit_another_users_private_deck(self):
+    def test_users_cannot_edit_another_users_private_deck(self):
         self.make_private()
         Deck.objects.filter(pk=self.deck.pk).update(author=self.author)
-        for user in (self.other, self.author):
+        for user in (self.staff, self.other, self.author):
             with self.subTest(user=user.email):
                 self.client.force_login(user)
                 self.assert_deck_unchanged_by_edits(404)
@@ -169,21 +186,19 @@ class DeckCardPrivacyTests(DeckTestCase):
             ) for user in (self.staff, self.owner, self.other)
         }
 
-    def test_private_cards_in_a_deck_are_shown_only_to_their_owner(self):
+    def test_private_cards_in_a_published_deck_are_shown_only_to_their_owner(self):
         # The pages never allow this, but the database does.
         self.deck.cards.add(self.card, self.private[self.owner])
-        for visibility in ("published", "private"):
-            if visibility == "private":
-                self.make_private()
-            for user, expected, count in (
-                (self.owner, [self.card, self.private[self.owner]], "(2 cards)"),
-                (self.staff, [self.card], "(1 card)"),
-            ):
-                with self.subTest(visibility=visibility, user=user.email):
-                    self.client.force_login(user)
-                    response = self.client.get(self.deck_url)
-                    self.assertEqual(list(response.context["used_cards"]), expected)
-                    self.assertContains(self.client.get(self.manage_url), count)
+        for user, expected in (
+            (self.owner, [self.card, self.private[self.owner]]),
+            (self.staff, [self.card]), (self.other, [self.card]),
+        ):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                response = self.client.get(self.deck_url)
+                self.assertEqual(list(response.context["used_cards"]), expected)
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(self.published_url), "(1 card)")
 
     def assert_only_these_can_be_added(self, *allowed):
         response = self.client.get(self.deck_url)
@@ -205,10 +220,6 @@ class DeckCardPrivacyTests(DeckTestCase):
         self.make_private()
         self.client.force_login(self.owner)
         self.assert_only_these_can_be_added(self.private[self.owner])
-
-    def test_staff_cannot_add_cards_to_another_users_private_deck(self):
-        self.make_private()
-        self.assert_only_these_can_be_added()
 
 
 class DeckCardAdminTests(DeckTestCase):
@@ -294,46 +305,73 @@ class DeckCardAdminTests(DeckTestCase):
 class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
     def test_anonymous_visitor_is_redirected_to_login(self):
         self.client.logout()
-        for url in (self.manage_url, self.deck_url):
+        for url in (self.your_url, self.published_url, self.deck_url):
             for method in (self.client.get, self.client.post):
                 self.assertRedirects(method(url), f"{reverse('login')}?next={url}")
 
-    def test_navigation_links_to_manage_decks(self):
-        self.assertContains(
-            self.client.get(reverse("home")), f'href="{self.manage_url}"',
-        )
+    def test_navigation_links_to_deck_pages(self):
+        for user, shows_published in ((self.staff, True), (self.other, False)):
+            with self.subTest(user=user.email):
+                self.client.force_login(user)
+                response = self.client.get(reverse("home"))
+                self.assertContains(response, f'href="{self.your_url}"')
+                self.assertEqual(
+                    f'href="{self.published_url}"' in response.content.decode(),
+                    shows_published,
+                )
 
-    def test_staff_can_create_a_deck(self):
-        response = self.client.post(self.manage_url, {"name": "  History "}, follow=True)
-        self.assertRedirects(response, self.manage_url)
-        self.assertContains(response, "Deck Created")
-        deck = Deck.objects.get(name="History")
-        self.assertEqual((deck.author, deck.owner), (self.staff, None))
-        self.assertContains(
-            response, reverse("study_content:deck_detail", args=[deck.pk]),
-        )
+    def test_deck_links_back_to_the_page_that_lists_it(self):
+        for private, user, url in (
+            (False, self.staff, self.published_url), (False, self.other, self.your_url),
+            (True, self.owner, self.your_url),
+        ):
+            with self.subTest(private=private, user=user.email):
+                if private:
+                    self.make_private()
+                self.client.force_login(user)
+                self.assertContains(
+                    self.client.get(self.deck_url), f'href="{url}">Back to',
+                )
 
-    def test_new_decks_are_published(self):
-        self.client.post(self.manage_url, {"name": "History"})
-        self.assertEqual(Deck.objects.get(name="History").visibility, "published")
+    def test_each_page_creates_its_own_kind_of_deck(self):
+        for user, url, sent, note, visibility, owner in (
+            (self.other, self.your_url, "published", "Your decks are private.",
+             "private", self.other),
+            (self.staff, self.your_url, "published", "Your decks are private.",
+             "private", self.staff),
+            (self.staff, self.published_url, "private", "This deck will be published.",
+             "published", None),
+        ):
+            with self.subTest(user=user.email, url=url):
+                self.client.force_login(user)
+                self.assertContains(self.client.get(url), note)
+                response = self.client.post(
+                    url, {"name": "  History ", "visibility": sent}, follow=True,
+                )
+                self.assertRedirects(response, url)
+                self.assertContains(response, "Deck Created")
+                deck = Deck.objects.latest("pk")
+                self.assertEqual(
+                    (deck.name, deck.visibility, deck.author, deck.owner),
+                    ("History", visibility, user, owner),
+                )
+                self.assertContains(
+                    response, reverse("study_content:deck_detail", args=[deck.pk]),
+                )
 
-    def test_non_staff_user_cannot_create_a_deck(self):
-        self.client.force_login(self.other)
-        response = self.client.get(self.manage_url)
-        self.assertContains(response, "Geography")
-        self.assertNotContains(response, "<form")
-        response = self.client.post(self.manage_url, {"name": "History"})
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(Deck.objects.get(), self.deck)
+    def test_new_decks_are_private_by_default(self):
+        self.assertEqual(Deck().visibility, "private")
 
     def test_deck_pages_do_not_show_owner_emails(self):
-        for user in (self.staff, self.owner, self.other):
-            self.client.force_login(user)
-            for url in (self.manage_url, self.deck_url):
-                with self.subTest(user=user.email, url=url):
-                    response = self.client.get(url)
-                    self.assertContains(response, "Geography")
-                    self.assertNotContains(response, self.owner.email)
+        for user, url in (
+            (self.staff, self.published_url), (self.staff, self.deck_url),
+            (self.other, self.deck_url),
+        ):
+            with self.subTest(user=user.email, url=url):
+                self.client.force_login(user)
+                response = self.client.get(url)
+                self.assertContains(response, "Geography")
+                self.assertNotContains(response, self.owner.email)
 
     def test_missing_or_unknown_action_is_rejected(self):
         unused = self.make_card("Second question")
@@ -353,7 +391,7 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
         self.deck.cards.add(self.make_card("<img src=used>"))
         used, available = "&lt;img src=used&gt;", "&lt;img src=available&gt;"
         for user, url, escaped in (
-            (self.staff, self.manage_url, []),
+            (self.staff, self.published_url, []),
             (self.staff, self.deck_url, [used, available]),
             (self.other, self.deck_url, [used]),
         ):
@@ -442,12 +480,12 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
 
 class DeckNameAndMembershipTests(DeckTestCase):
     def test_blank_name_is_rejected(self):
-        response = self.client.post(self.manage_url, {"name": "   "})
+        response = self.client.post(self.published_url, {"name": "   "})
         self.assertContains(response, "This field is required.")
         self.assertEqual(Deck.objects.count(), 1)
 
     def test_name_longer_than_100_characters_is_rejected(self):
-        response = self.client.post(self.manage_url, {"name": "x" * 101})
+        response = self.client.post(self.published_url, {"name": "x" * 101})
         self.assertContains(response, "at most 100 characters")
         self.assertEqual(Deck.objects.count(), 1)
         self.assertContains(self.rename("x" * 101), "at most 100 characters")
@@ -455,17 +493,25 @@ class DeckNameAndMembershipTests(DeckTestCase):
         self.assertEqual(self.deck.name, "Geography")
 
     def test_duplicate_published_name_is_rejected_regardless_of_case(self):
-        response = self.client.post(self.manage_url, {"name": "geography"})
+        response = self.client.post(self.published_url, {"name": "geography"})
         self.assertContains(response, "A published deck with this name already exists.")
         self.assertEqual(Deck.objects.count(), 1)
 
+    def test_duplicate_private_name_is_rejected_regardless_of_case(self):
+        self.make_private()
+        self.client.force_login(self.owner)
+        response = self.client.post(self.your_url, {"name": "geography"})
+        self.assertContains(response, "You already have a deck with this name.")
+        self.assertEqual(Deck.objects.count(), 1)
+
     def test_published_and_private_decks_can_share_a_name(self):
-        for user in (self.staff, self.owner):
-            Deck.objects.create(
-                author=user, owner=user, name="History", visibility="private",
-            )
-        response = self.client.post(self.manage_url, {"name": "History"}, follow=True)
-        self.assertContains(response, "Deck Created")
+        for user, url in (
+            (self.owner, self.your_url), (self.staff, self.your_url),
+            (self.staff, self.published_url),
+        ):
+            self.client.force_login(user)
+            response = self.client.post(url, {"name": "History"}, follow=True)
+            self.assertContains(response, "Deck Created")
         self.assertCountEqual(
             Deck.objects.filter(name="History").values_list("owner", flat=True),
             [self.staff.pk, self.owner.pk, None],
@@ -477,7 +523,7 @@ class DeckNameAndMembershipTests(DeckTestCase):
         self.assertEqual(self.deck.name, "GEOGRAPHY")
 
     def test_renaming_to_a_blank_or_taken_name_is_rejected(self):
-        Deck.objects.create(author=self.other, name="History")
+        self.publish_deck("History", author=self.other)
         Deck.objects.create(
             author=self.owner, owner=self.owner, name="Biology", visibility="private",
         )
@@ -489,11 +535,12 @@ class DeckNameAndMembershipTests(DeckTestCase):
             )),
             ("private", (
                 (" ", blank),
-                ("biology", "owner already has a deck with this name."),
+                ("biology", "You already have a deck with this name."),
             )),
         ):
             if visibility == "private":
                 self.make_private()
+                self.client.force_login(self.owner)
             for name, error in names:
                 with self.subTest(visibility=visibility, name=name):
                     self.assertContains(self.rename(name), error)
@@ -545,11 +592,11 @@ class DeckNameAndMembershipTests(DeckTestCase):
         self.assertContains(self.post_cards("add", retired), "no longer available")
         self.assertEqual(list(self.deck.cards.all()), [self.card])
 
-        self.assertContains(self.client.get(self.manage_url), "(1 card)")
+        self.assertContains(self.client.get(self.published_url), "(1 card)")
         self.card.is_deprecated = True
         self.card.save()
         self.assertNotContains(self.client.get(self.deck_url), "First question")
-        self.assertContains(self.client.get(self.manage_url), "(0 cards)")
+        self.assertContains(self.client.get(self.published_url), "(0 cards)")
 
 
 class DeckDataIntegrityTests(DeckTestCase):
@@ -557,7 +604,7 @@ class DeckDataIntegrityTests(DeckTestCase):
 
     def setUp(self):
         super().setUp()
-        self.second_deck = Deck.objects.create(author=self.other, name="History")
+        self.second_deck = self.publish_deck("History", author=self.other)
         self.deck.cards.add(self.card)
         self.second_deck.cards.add(self.card)
 
@@ -648,18 +695,18 @@ class DeckDataIntegrityTests(DeckTestCase):
             ("study_content_deck_owner_name_unique", lambda: Deck.objects.create(
                 author=self.owner, owner=self.owner, name="BIOLOGY",
                 visibility="private")),
-            ("study_content_deck_published_name_unique", lambda: Deck.objects.create(
-                author=self.other, name="GEOGRAPHY")),
-            ("study_content_deck_only_private_has_owner", lambda: Deck.objects.create(
-                author=self.owner, owner=self.owner, name="Art")),
+            ("study_content_deck_published_name_unique", lambda: self.publish_deck(
+                "GEOGRAPHY", author=self.other)),
+            ("study_content_deck_only_private_has_owner", lambda: self.publish_deck(
+                "Art", owner=self.owner)),
             ("study_content_deck_only_private_has_owner", lambda: Deck.objects.create(
                 author=self.owner, name="Art", visibility="private")),
             # Also breaks study_content_deck_valid_visibility, which PostgreSQL
             # checks later.
             ("study_content_deck_only_private_has_owner", lambda: Deck.objects.create(
                 author=self.owner, name="Art", visibility="secret")),
-            ("study_content_deck_published_has_no_source", lambda: Deck.objects.create(
-                author=self.owner, name="Art", source_deck=self.deck)),
+            ("study_content_deck_published_has_no_source", lambda: self.publish_deck(
+                "Art", source_deck=self.deck)),
             ("study_content_deckcard_unique", lambda: DeckCard.objects.create(
                 deck=self.deck, card=self.card)),
         ):

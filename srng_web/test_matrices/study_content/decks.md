@@ -6,36 +6,36 @@ refers to `study_content/tests/test_decks.py`. Test references omit the `test_` 
 
 ## Access
 
-Owner, Author and Other are non-staff. Published decks have an author and no
-owner. Other has no connection to the deck or its cards. Staff can manage any
-deck. Check each write by direct POST. Denied writes must leave the name and
+Your Decks lists the user's own private decks. Published Decks is a staff page.
+Owner, Author and Other are non-staff. Staff don't own the deck. Published decks
+have an author and no owner. Other has no connection to the deck or its cards.
+Check each write by direct POST. Denied writes must leave the name and
 membership unchanged.
 
 | Action | Staff | Owner | Author | Other |
 | --- | --- | --- | --- | --- |
-| See published deck in list | Allow ✓ L | — | Allow ✓ L | Allow ✓ L |
+| Open Published Decks or create a published deck | Allow ✓ L K | — | 403 ✓ LN | 403 ✓ LN |
 | Open published deck | Allow ✓ M | — | Allow ✓ O | Allow ✓ R |
 | Rename published deck | Allow ✓ S | — | 403 ✓ O | 403 ✓ R |
-| Add to published deck | Allow ✓ M | — | 403 ✓ O | 403 ✓ R |
-| Remove from published deck | Allow ✓ M | — | 403 ✓ O | 403 ✓ R |
-| See private deck in list | Allow ✓ P | Allow ✓ P | Hidden ✓ P | Hidden ✓ P |
-| Open private deck | Allow ✓ P | Allow ✓ P | 404 ✓ P | 404 ✓ P |
-| Rename private deck | Allow ✓ SP | Allow ✓ OP | 404 ✓ RP | 404 ✓ RP |
-| Add to private deck | No cards offered ✓ C | Allow ✓ OP | 404 ✓ RP | 404 ✓ RP |
-| Remove from private deck | Allow ✓ SP | Allow ✓ OP | 404 ✓ RP | 404 ✓ RP |
+| Add to or remove from published deck | Allow ✓ M | — | 403 ✓ O | 403 ✓ R |
+| Open Your Decks or create a private deck | Allow ✓ Y K | Allow ✓ Y | Allow ✓ Y | Allow ✓ Y K |
+| See private deck in Your Decks | Hidden ✓ Y | Show ✓ Y | Hidden ✓ Y | Hidden ✓ Y |
+| Open private deck | 404 ✓ P | Allow ✓ P | 404 ✓ P | 404 ✓ P |
+| Rename, add to or remove from private deck | 404 ✓ RP | Allow ✓ OP | 404 ✓ RP | 404 ✓ RP |
 
-Keys refer to `DeckAccessTests`, except **M** and **C**.
+Keys refer to `DeckAccessTests`, except **K** and **M**.
 
-- **L** `list_shows_everyones_published_decks_sorted_by_name`
-- **P** `private_deck_is_visible_only_to_owner_and_staff`
+- **L** `published_decks_shows_staff_every_published_deck_sorted_by_name`
+- **LN** `non_staff_users_cannot_use_published_decks`
+- **Y** `your_decks_shows_only_the_users_own_private_decks`
+- **P** `private_deck_can_be_opened_only_by_its_owner`
 - **S** `staff_can_rename_a_published_deck`
-- **SP** `staff_can_rename_and_empty_another_users_private_deck`
 - **O** `non_staff_author_can_view_but_not_edit_a_published_deck`
 - **OP** `non_staff_owner_can_edit_a_private_deck`
 - **R** `other_non_staff_user_can_view_but_not_edit`
-- **RP** `non_staff_users_cannot_edit_another_users_private_deck`
+- **RP** `users_cannot_edit_another_users_private_deck`
+- **K** `DeckCreationDisplayAndRejectedRequestTests.each_page_creates_its_own_kind_of_deck`
 - **M** `DeckNameAndMembershipTests.cards_can_be_added_and_removed`
-- **C** `DeckCardPrivacyTests.staff_cannot_add_cards_to_another_users_private_deck`
 
 ## Creation, display and rejected requests
 
@@ -44,14 +44,15 @@ from the Access table is given.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Anonymous GET or POST to list or detail | Redirect to login with return URL | ✓ | `anonymous_visitor_is_redirected_to_login` |
-| Signed-in home page | Links to Manage Decks | ✓ | `navigation_links_to_manage_decks` |
-| Staff creates a deck | Trim name, make the creator its author and leave the owner empty | ✓ | `staff_can_create_a_deck` |
-| Staff creates without specifying visibility | Publish by default | ✓ | `new_decks_are_published` |
-| Non-staff visits Manage Decks | List decks and hide creation form | ✓ | `non_staff_user_cannot_create_a_deck` |
-| Non-staff posts a valid name | Return 403 and save no deck | ✓ | `non_staff_user_cannot_create_a_deck` |
-| Published decks from different owners | Sort by name ignoring case | ✓ | L |
-| Staff, Owner or Other opens the deck list or detail | Omit owner email | ✓ | `deck_pages_do_not_show_owner_emails` |
+| Anonymous GET or POST to either list or a deck | Redirect to login with return URL | ✓ | `anonymous_visitor_is_redirected_to_login` |
+| Signed-in navigation | Link to Your Decks, and to Published Decks for staff only | ✓ | `navigation_links_to_deck_pages` |
+| Open a deck | Link back to the page that lists it, or to Your Decks if the user can't open that page | ✓ | `deck_links_back_to_the_page_that_lists_it` |
+| Create on Your Decks | Say the deck is private, trim the name, and make the creator its author and owner | ✓ | K |
+| Create on Published Decks | Say the deck will be published, trim the name, make the creator its author and leave the owner empty | ✓ | K |
+| Send a different visibility to either page | Ignore it and use the page's own | ✓ | K |
+| Code creates a deck without a visibility | Make it private | ✓ | `new_decks_are_private_by_default` |
+| Either list | Sort by name ignoring case | ✓ | L Y |
+| Staff opens Published Decks, or Staff or Other opens a published deck | Omit its author's email | ✓ | `deck_pages_do_not_show_owner_emails` |
 | Other views published deck | Show only member cards | ✓ | R |
 | Other views published deck | Hide edit forms | ✓ | R |
 | Non-staff author views own published deck | Hide edit forms | ✓ | O |
@@ -71,13 +72,14 @@ from the Access table is given.
 ## Names and membership
 
 References are in `DeckNameAndMembershipTests` unless a key from the Access
-table is given. All of these edits are made by staff.
+table is given. Staff make these edits, except on private decks.
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Create with whitespace only | Reject and create nothing | ✓ | `blank_name_is_rejected` |
 | Create or rename with more than 100 characters | Report error and save nothing | ✓ | `name_longer_than_100_characters_is_rejected` |
 | Create a case-insensitive duplicate of a published deck's name | Reject and create nothing | ✓ | `duplicate_published_name_is_rejected_regardless_of_case` |
+| Create a case-insensitive duplicate of one of the user's own private decks | Reject and create nothing | ✓ | `duplicate_private_name_is_rejected_regardless_of_case` |
 | Two private decks with different owners and a published deck use the same name | Keep all three | ✓ | `published_and_private_decks_can_share_a_name` |
 | Rename with surrounding spaces | Save the trimmed name, keep the author and leave the owner empty | ✓ | S |
 | Change only the case of a name | Preserve the new spelling | ✓ | `deck_name_can_change_only_in_case` |
@@ -100,8 +102,9 @@ Card visibility applies whatever the deck's own visibility is. References are in
 
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
-| Deck contains a private card, and its owner opens the deck or the list | Show and count it | ✓ | `private_cards_in_a_deck_are_shown_only_to_their_owner` |
-| Same deck, opened by staff who don't own the card | Leave it out of the deck and the count | ✓ | `private_cards_in_a_deck_are_shown_only_to_their_owner` |
+| Private deck contains its owner's card | Count it in Your Decks | ✓ | OP |
+| Published deck wrongly contains a private card, and the card's owner opens the deck | Show it | ✓ | `private_cards_in_a_published_deck_are_shown_only_to_their_owner` |
+| Same deck, opened by staff or another user | Leave it out of the deck, and out of the count in Published Decks | ✓ | `private_cards_in_a_published_deck_are_shown_only_to_their_owner` |
 | Edit a published deck | Offer and accept only published cards | ✓ | `published_deck_accepts_only_published_cards` |
 | Owner edits a private deck | Offer and accept only their own private cards | ✓ | `private_deck_accepts_only_its_owners_private_cards` |
 | Admin adds a card the deck can't hold, to a new or existing deck | Report error beside the card and don't add it | ✓ | `DeckCardAdminTests.admin_can_add_only_cards_the_deck_can_hold` |

@@ -175,41 +175,60 @@ def save_deck(form):
         if form.instance.visibility == Deck.Visibility.PUBLISHED:
             message = 'A published deck with this name already exists.'
         else:
-            message = "This deck's owner already has a deck with this name."
+            message = 'You already have a deck with this name.'
         form.add_error('name', message)
         return False
     return True
 
-class DeckManageView(LoginRequiredMixin, CreateView):
-    """List the decks the user can see. Staff can also create new ones."""
+class YourDecks:
+    """The user's own private decks."""
+
+    deck_visibility = Deck.Visibility.PRIVATE
+    page_title = 'Your Decks'
+    page_url_name = 'study_content:manage_decks'
+
+class PublishedDecks(StaffRequiredMixin):
+    """Every published deck, managed by staff."""
+
+    deck_visibility = Deck.Visibility.PUBLISHED
+    page_title = 'Published Decks'
+    page_url_name = 'study_content:published_decks'
+
+class BaseDeckManageView(LoginRequiredMixin, CreateView):
+    """List one kind of deck and create new ones of that kind."""
 
     form_class = DeckNameForm
     template_name = 'study_content/manage_decks.html'
 
-    def post(self, request, *args, **kwargs):
-        if not request.user.is_staff:
-            raise PermissionDenied
-        return super().post(request, *args, **kwargs)
-
     def form_valid(self, form):
         form.instance.author = self.request.user
-        if form.instance.visibility == Deck.Visibility.PRIVATE:
+        form.instance.visibility = self.deck_visibility
+        if self.deck_visibility == Deck.Visibility.PRIVATE:
             form.instance.owner = self.request.user
         if not save_deck(form):
             return self.form_invalid(form)
         messages.success(self.request, 'Deck Created')
-        return redirect('study_content:manage_decks')
+        return redirect(self.page_url_name)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
-        context['decks'] = Deck.objects.visible_to(user).annotate(
+        decks = Deck.objects.filter(visibility=self.deck_visibility)
+        if self.deck_visibility == Deck.Visibility.PRIVATE:
+            decks = decks.filter(owner=user)
+        context['decks'] = decks.annotate(
             card_count=Count('cards', filter=Q(
                 cards__in=Card.objects.visible_to(user),
                 cards__is_deprecated=False,
             )),
         ).order_by(Lower('name'), 'id')
         return context
+
+class DeckManageView(YourDecks, BaseDeckManageView):
+    pass
+
+class PublishedDeckManageView(PublishedDecks, BaseDeckManageView):
+    pass
 
 class DeckDetailView(LoginRequiredMixin, DetailView):
     """Show a deck. Users who can edit it can also rename it and change its cards."""
@@ -235,6 +254,11 @@ class DeckDetailView(LoginRequiredMixin, DetailView):
         context = super().get_context_data(**kwargs)
         context['used_cards'] = self.get_used_cards()
         context['can_edit'] = self.object.can_be_edited_by(self.request.user)
+        # Other users can open a published deck, but not the page that lists it.
+        published = self.object.visibility == Deck.Visibility.PUBLISHED
+        context['list_page'] = (
+            PublishedDecks if published and self.request.user.is_staff else YourDecks
+        )
         if context['can_edit']:
             context['available_cards'] = self.get_available_cards()
             context['name_form'] = DeckNameForm(instance=self.object)

@@ -14,8 +14,9 @@
             <p><a href="{% url 'study_content:card_browse' %}">Your Cards</a></p>
             {% if user.is_staff %}
             <p><a href="{% url 'study_content:published_cards' %}">Published Cards</a></p>
+            <p><a href="{% url 'study_content:published_decks' %}">Published Decks</a></p>
             {% endif %}
-            <p><a href="{% url 'study_content:manage_decks' %}">Manage Decks</a></p>
+            <p><a href="{% url 'study_content:manage_decks' %}">Your Decks</a></p>
         </nav>
     </header>
 
