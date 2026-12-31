@@ -28,6 +28,14 @@ class TagQuerySet(models.QuerySet):
             name_lower=Lower(Value(name, output_field=models.CharField()))
         )
 
+    def visible_to(self, user):
+        """Tags on at least one card the user can see.
+
+        Any other tag is hidden, because its name could reveal something about
+        another user's private cards.
+        """
+        return self.filter(cards__in=Card.objects.visible_to(user)).distinct()
+
 
 class TagManager(models.Manager.from_queryset(TagQuerySet)):
     def get_or_create_normalized(self, name):
@@ -87,6 +95,21 @@ class Tag(models.Model):
     def __str__(self):
         return self.name
 
+
+class CardQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        """Published cards plus the user's own.
+
+        Staff have no access to other users' private cards here. They use the
+        admin for that. A deprecated published card is withdrawn, so only its
+        owner and staff still see it.
+        """
+        published = models.Q(visibility=Card.Visibility.PUBLISHED)
+        if not user.is_staff:
+            published &= models.Q(is_deprecated=False)
+        return self.filter(published | models.Q(owner=user))
+
+
 class Card(models.Model):
     # Who wrote the card. Set at creation and never changed.
     author = models.ForeignKey(
@@ -121,7 +144,7 @@ class Card(models.Model):
         BINARY = "binary", "Correct / Incorrect"
         SCALED = "scaled", "Scaled"
 
-    # Recorded but not enforced yet: every signed-in user still sees every card.
+    # Private cards are hidden from everyone but their owner, outside the admin.
     visibility = models.CharField(
         max_length=9,
         choices=Visibility,
@@ -169,6 +192,8 @@ class Card(models.Model):
         related_name='cards',
         blank=True,
     )
+
+    objects = CardQuerySet.as_manager()
 
     class Meta:
         constraints = [
@@ -228,6 +253,12 @@ class Card(models.Model):
 
         if errors:
             raise ValidationError(errors)
+
+    def can_be_managed_by(self, user):
+        """Staff manage published cards. Owners manage their private ones."""
+        if self.visibility == self.Visibility.PUBLISHED:
+            return user.is_staff
+        return self.owner_id == user.pk
 
     # Who wrote a card, where it came from and what it replaced never change.
     FIXED_FIELDS = ('author_id', 'parent_card_id', 'previous_revision_id')

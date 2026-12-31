@@ -41,18 +41,23 @@ class CardBrowseView(LoginRequiredMixin, ListView):
     def selected_tags(self):
         """Requested tag names mapped to their tags, or None if unknown.
 
+        A tag the user can't see counts as unknown, so the page doesn't
+        confirm that it exists.
+
         Names match as they do when a card is created, so case and spacing
         don't matter, and are listed as the tag is spelled.
         """
         selected = {}
         for name in self.request.GET.getlist('tag'):
             name = normalize_tag_name(name)
-            tag = Tag.objects.matching(name).first()
+            tag = Tag.objects.visible_to(self.request.user).matching(name).first()
             selected[tag.name if tag else name] = tag
         return selected
 
     def get_queryset(self):
-        cards = Card.objects.prefetch_related('tags').order_by('id')
+        cards = Card.objects.visible_to(self.request.user).prefetch_related(
+            'tags',
+        ).order_by('id')
 
         if not self.show_deprecated:
             cards = cards.filter(is_deprecated=False)
@@ -66,22 +71,28 @@ class CardBrowseView(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['tags'] = Tag.objects.order_by('name')
+        for card in context['cards']:
+            card.can_deprecate = card.can_be_managed_by(self.request.user)
+        context['tags'] = Tag.objects.visible_to(self.request.user).order_by('name')
         context['selected_tags'] = list(self.selected_tags)
         context['show_deprecated'] = self.show_deprecated
         return context
 
 class CardDeprecateView(LoginRequiredMixin, DetailView):
-    """Confirm (GET) and deprecate (POST) a card. Only its owner or staff may do so."""
+    """Confirm (GET) and deprecate (POST) a card.
 
-    model = Card
+    A card the user can't see is not found, so its ID reveals nothing.
+    """
+
     template_name = 'study_content/deprecate_card.html'
     context_object_name = 'card'
 
+    def get_queryset(self):
+        return Card.objects.visible_to(self.request.user)
+
     def get_object(self, queryset=None):
         card = super().get_object(queryset)
-        user = self.request.user
-        if not (user.is_staff or card.owner_id == user.pk):
+        if not card.can_be_managed_by(self.request.user):
             raise PermissionDenied
         return card
 
@@ -126,8 +137,12 @@ class DeckManageView(LoginRequiredMixin, CreateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['decks'] = Deck.objects.visible_to(self.request.user).annotate(
-            card_count=Count('cards', filter=Q(cards__is_deprecated=False)),
+        user = self.request.user
+        context['decks'] = Deck.objects.visible_to(user).annotate(
+            card_count=Count('cards', filter=Q(
+                cards__in=Card.objects.visible_to(user),
+                cards__is_deprecated=False,
+            )),
         ).order_by(Lower('name'), 'id')
         return context
 
@@ -141,12 +156,18 @@ class DeckDetailView(LoginRequiredMixin, DetailView):
         return Deck.objects.visible_to(self.request.user)
 
     def get_used_cards(self):
-        return self.object.cards.filter(is_deprecated=False).order_by('id')
+        return self.object.cards.visible_to(self.request.user).filter(
+            is_deprecated=False,
+        ).order_by('id')
 
     def get_available_cards(self):
-        return Card.objects.filter(is_deprecated=False).exclude(
-            pk__in=self.object.cards.values('pk'),
-        ).order_by('id')
+        """Published cards for a published deck, the owner's own for a private one."""
+        cards = Card.objects.visible_to(self.request.user).filter(
+            is_deprecated=False, visibility=self.object.visibility,
+        )
+        if self.object.visibility == Deck.Visibility.PRIVATE:
+            cards = cards.filter(owner=self.object.owner_id)
+        return cards.exclude(pk__in=self.object.cards.values('pk')).order_by('id')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

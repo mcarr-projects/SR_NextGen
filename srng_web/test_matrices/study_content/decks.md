@@ -19,20 +19,21 @@ by direct POST. Denied writes must leave the name and membership unchanged.
 | See private deck in list | Allow ✓ P | Allow ✓ P | Hidden ✓ P |
 | Open private deck | Allow ✓ P | Allow ✓ P | 404 ✓ P |
 | Rename private deck | Allow ✓ SP | Allow ✓ OP | 404 ✓ RP |
-| Add to private deck | Allow ✓ SP | Allow ✓ OP | 404 ✓ RP |
+| Add to private deck | No cards offered ✓ C | Allow ✓ OP | 404 ✓ RP |
 | Remove from private deck | Allow ✓ SP | Allow ✓ OP | 404 ✓ RP |
 
-Keys refer to `DeckAccessTests`, except **M**.
+Keys refer to `DeckAccessTests`, except **M** and **C**.
 
 - **L** `list_shows_everyones_published_decks_sorted_by_name`
 - **P** `private_deck_is_visible_only_to_owner_and_staff`
 - **S** `staff_can_rename_a_deck_they_do_not_own`
-- **SP** `staff_can_edit_another_users_private_deck`
+- **SP** `staff_can_rename_and_empty_another_users_private_deck`
 - **O** `non_staff_owner_can_view_but_not_edit_a_published_deck`
 - **OP** `non_staff_owner_can_edit_a_private_deck`
 - **R** `other_non_staff_user_can_view_but_not_edit`
 - **RP** `other_non_staff_user_cannot_edit_a_private_deck`
 - **M** `DeckNameAndMembershipTests.cards_can_be_added_and_removed`
+- **C** `DeckCardPrivacyTests.staff_cannot_add_cards_to_another_users_private_deck`
 
 ## Creation, display and rejected requests
 
@@ -52,7 +53,7 @@ from the Access table is given.
 | Other views published deck | Show only member cards | ✓ | R |
 | Other views published deck | Hide edit forms | ✓ | R |
 | Non-staff owner views own published deck | Hide edit forms | ✓ | O |
-| Other opens the card browser | Still shows cards from a private deck | ✓ | `DeckAccessTests.private_deck_does_not_hide_its_cards_from_the_card_browser` |
+| Other opens the card browser | Still shows published cards from a private deck | ✓ | `DeckAccessTests.private_deck_does_not_hide_its_cards_from_the_card_browser` |
 | Authorised editor posts missing or unknown action with a valid card and name | Return 400 | ✓ | `missing_or_unknown_action_is_rejected` |
 | Same missing or unknown action | Leave name and membership unchanged | ✓ | `missing_or_unknown_action_is_rejected` |
 | Markup in deck name | Display it literally on list and detail | ✓ | `html_like_text_is_escaped` |
@@ -82,6 +83,18 @@ table is given. All of these edits are made by staff.
 | Direct add of deprecated card | Reject and leave deck unchanged | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
 | Existing member becomes deprecated | Hide from deck detail | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
 | Existing member becomes deprecated | Exclude from active count | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
+
+## Card privacy
+
+Card visibility applies whatever the deck's own visibility is. References are in
+`DeckCardPrivacyTests`.
+
+| Scenario | Expected outcome | Coverage | Test reference |
+| --- | --- | --- | --- |
+| Deck contains a private card, and its owner opens the deck or the list | Show and count it | ✓ | `private_cards_in_a_deck_are_shown_only_to_their_owner` |
+| Same deck, opened by staff who don't own the card | Leave it out of the deck and the count | ✓ | `private_cards_in_a_deck_are_shown_only_to_their_owner` |
+| Edit a published deck | Offer and accept only published cards | ✓ | `published_deck_accepts_only_published_cards` |
+| Owner edits a private deck | Offer and accept only their own private cards | ✓ | `private_deck_accepts_only_its_owners_private_cards` |
 
 ## Data integrity
 
