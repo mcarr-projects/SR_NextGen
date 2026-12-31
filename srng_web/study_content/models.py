@@ -137,11 +137,11 @@ class FixedFieldsModel(models.Model):
 
 
 class Card(FixedFieldsModel):
-    # Who wrote the card. Set at creation and never changed.
-    author = models.ForeignKey(
+    # Who created this record, including each later copy or revision.
+    created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
-        related_name='authored_cards',
+        related_name='created_cards',
     )
     # Anyone else who contributed to the card as published. Private edits
     # don't add anyone.
@@ -300,10 +300,10 @@ class Card(FixedFieldsModel):
             return user.is_staff
         return self.owner_id == user.pk
 
-    # Who wrote a card, whether it is published, where it came from and what it
+    # Who created a card, whether it is published, where it came from and what it
     # replaced never change.
     FIXED_FIELDS = (
-        'author_id', 'visibility', 'parent_card_id', 'previous_revision_id',
+        'created_by_id', 'visibility', 'parent_card_id', 'previous_revision_id',
     )
 
     def __str__(self):
