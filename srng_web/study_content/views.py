@@ -171,13 +171,10 @@ class DeckDetailView(LoginRequiredMixin, DetailView):
         ).order_by('id')
 
     def get_available_cards(self):
-        """Published cards for a published deck, the owner's own for a private one."""
-        cards = Card.objects.visible_to(self.request.user).filter(
-            is_deprecated=False, visibility=self.object.visibility,
-        )
-        if self.object.visibility == Deck.Visibility.PRIVATE:
-            cards = cards.filter(owner=self.object.owner_id)
-        return cards.exclude(pk__in=self.object.cards.values('pk')).order_by('id')
+        """Cards the deck can hold and doesn't yet, if the user can see them."""
+        return self.object.allowed_cards().visible_to(self.request.user).exclude(
+            pk__in=self.object.cards.values('pk'),
+        ).order_by('id')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -208,7 +205,12 @@ class DeckDetailView(LoginRequiredMixin, DetailView):
             form = DeckCardsForm(request.POST, queryset=self.get_available_cards())
             saved = form.is_valid()
             if saved:
-                self.object.cards.add(*form.cleaned_data['cards'])
+                try:
+                    self.object.add_cards(form.cleaned_data['cards'])
+                except ValueError:
+                    # A card was deprecated after the form checked it.
+                    form.add_error('cards', form.fields['cards'].error_messages['invalid_choice'])
+                    saved = False
             success = 'Cards Added'
         else:
             return HttpResponseBadRequest('Unknown deck action.')

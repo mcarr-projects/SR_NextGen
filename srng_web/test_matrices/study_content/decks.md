@@ -64,6 +64,7 @@ from the Access table is given.
 | Admin adds a published deck without an owner | Save it | ✓ | `admin_requires_an_owner_only_for_a_private_deck` |
 | Admin adds a private deck | Save the chosen author and owner | ✓ | `admin_can_set_and_change_a_decks_author` |
 | Admin changes the author of an existing deck | Save the new author and keep the owner | ✓ | `admin_can_set_and_change_a_decks_author` |
+| Admin changes the visibility or owner of an existing deck | Show both read-only and ignore submitted values | ✓ | `DeckCardAdminTests.admin_cannot_change_a_decks_visibility_or_owner` |
 | Admin filters the deck list by owner | List only that owner's decks | ✓ | `admin_can_filter_decks_by_owner` |
 | Admin opens deck, then adds a duplicate published name or a duplicate private name for the same owner | Show deck, then report case-insensitive duplicate | ✓ | `admin_can_view_a_deck_and_reports_duplicate_names` |
 
@@ -88,6 +89,7 @@ table is given. All of these edits are made by staff.
 | Remove a card that is not a member | Report stale selection and keep existing members | ✓ | `removing_a_card_that_is_not_in_the_deck_shows_an_error` |
 | Deprecated non-member | Hide from an editor’s picker | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
 | Direct add of deprecated card | Reject and leave deck unchanged | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
+| Card is deprecated after the form checks it (simulated in one request) | Report stale selection | ✓ | `card_deprecated_while_being_added_shows_an_error` |
 | Existing member becomes deprecated | Hide from deck detail | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
 | Existing member becomes deprecated | Exclude from active count | ✓ | `deprecated_cards_are_hidden_and_cannot_be_added` |
 
@@ -102,6 +104,11 @@ Card visibility applies whatever the deck's own visibility is. References are in
 | Same deck, opened by staff who don't own the card | Leave it out of the deck and the count | ✓ | `private_cards_in_a_deck_are_shown_only_to_their_owner` |
 | Edit a published deck | Offer and accept only published cards | ✓ | `published_deck_accepts_only_published_cards` |
 | Owner edits a private deck | Offer and accept only their own private cards | ✓ | `private_deck_accepts_only_its_owners_private_cards` |
+| Admin adds a card the deck can't hold, to a new or existing deck | Report error beside the card and don't add it | ✓ | `DeckCardAdminTests.admin_can_add_only_cards_the_deck_can_hold` |
+| Admin adds a card the deck can hold | Save it | ✓ | `DeckCardAdminTests.admin_can_add_only_cards_the_deck_can_hold` |
+| Admin saves a deck that holds a card deprecated since | Keep the card and save other changes | ✓ | `DeckCardAdminTests.admin_can_save_a_deck_that_holds_a_deprecated_card` |
+| Code adds several cards with `Deck.add_cards()` and the deck can't hold one | Raise an error and add none | ✓ | `DeckDataIntegrityTests.add_cards_adds_nothing_if_the_deck_cannot_hold_one` |
+| A card is deprecated while another request adds it | Either the add fails or it finishes first | ? | The code locks the card row. No test runs two requests at once. |
 
 ## Data integrity
 
@@ -118,7 +125,7 @@ These cover the deck constraints and relationships in
 | Delete a card | Remove its memberships and keep the decks | ✓ | `deleting_a_card_keeps_its_decks` |
 | Delete a deck that another deck was imported from | Keep the imported deck and its cards, and clear its source | ✓ | `deleting_a_source_deck_keeps_the_imported_deck` |
 | Delete a user who made or owns a deck | Block the deletion | ✓ | `deck_author_and_owner_cannot_be_deleted` |
-| Save an existing deck with a different author outside the admin | Raise an error and keep the saved author | ✓ | `deck_author_cannot_change_outside_the_admin` |
+| Save an existing deck with a different author, visibility or owner outside the admin | Raise an error and keep the saved value | ✓ | `author_visibility_and_owner_cannot_change_outside_the_admin` |
 | Migrate decks created before authors were added | Make the owner the author | ✓ | `test_cards.py`, `CardOwnershipMigrationTests.existing_decks_are_authored_by_their_owner_and_have_no_owner` |
 | Migrate published and private decks that have owners | Clear the owner of published decks only | ✓ | `PublishedDeckOwnerMigrationTests.only_published_decks_lose_their_owner` |
 | Migrate when two published decks share a name | Stop, name the duplicates and change nothing | ✓ | `PublishedDeckOwnerMigrationTests.published_decks_sharing_a_name_stop_the_migration` |
