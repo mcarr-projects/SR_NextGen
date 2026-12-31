@@ -610,7 +610,9 @@ class UserAdminTests(AccountTestCase):
         self.assertEqual(User.objects.get(), self.admin)
 
     def test_admin_cannot_delete_a_deck_owner(self):
-        deck = Deck.objects.create(author=self.user, owner=self.user, name="Shared deck")
+        deck = Deck.objects.create(
+            author=self.user, owner=self.user, name="Shared deck", visibility="private",
+        )
         unrelated = User.objects.create_user("unrelated@example.com", PASSWORD)
         for name, url, data in (
             ("single", self.delete_url, {"post": "yes"}),

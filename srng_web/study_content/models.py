@@ -354,10 +354,13 @@ class Deck(FixedFieldsModel):
         on_delete=models.PROTECT,
         related_name='authored_decks',
     )
+    # Whose private deck this is. A published deck has no owner.
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name='decks',
+        null=True,
+        blank=True,
     )
     name = models.CharField(max_length=100)
     visibility = models.CharField(
@@ -393,6 +396,16 @@ class Deck(FixedFieldsModel):
             ),
             models.CheckConstraint(
                 condition=(
+                    models.Q(visibility='published', owner__isnull=True)
+                    | models.Q(visibility='private', owner__isnull=False)
+                ),
+                name='study_content_deck_only_private_has_owner',
+                violation_error_message=(
+                    'A private deck needs an owner. A published deck cannot have one.'
+                ),
+            ),
+            models.CheckConstraint(
+                condition=(
                     models.Q(visibility='private')
                     | models.Q(source_deck__isnull=True)
                 ),
@@ -403,6 +416,15 @@ class Deck(FixedFieldsModel):
                 Lower('name'),
                 name='study_content_deck_owner_name_unique',
                 violation_error_message='This user already has a deck with this name.',
+            ),
+            # The constraint above ignores decks without an owner.
+            models.UniqueConstraint(
+                Lower('name'),
+                condition=models.Q(visibility='published'),
+                name='study_content_deck_published_name_unique',
+                violation_error_message=(
+                    'A published deck with this name already exists.'
+                ),
             ),
         ]
 
