@@ -44,7 +44,7 @@ References are in `CardCreationTests`.
 | Omitted, blank or whitespace-only question or answer | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Omitted, blank or unrecognised length or grading type | Report error and save nothing | ✓ | `missing_or_invalid_fields_are_rejected` |
 | Form is rejected | Refill every valid field, including tags | ✓ | `rejected_card_keeps_what_was_typed` |
-| Request also sends an author, owner, deprecated flag or visibility | Ignore them | ✓ | `undisplayed_fields_cannot_be_set_by_the_request` |
+| Request also sends an author, owner, deprecated flag, visibility, parent card or previous revision | Ignore them | ✓ | `undisplayed_fields_cannot_be_set_by_the_request` |
 
 ## Browsing
 
@@ -96,9 +96,11 @@ References are in `CardAdminTests`.
 | Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
 | Change the author of an existing card | Show it read-only and ignore the submitted value | ✓ | `author_of_an_existing_card_cannot_be_changed` |
 | Change the owner of an existing card | Save, move the right to deprecate from the old owner to the new one, and keep the author | ✓ | `changing_the_owner_moves_the_right_to_deprecate` |
-| Open a card and submit a visibility | Show it read-only and ignore the submitted value | ✓ | `visibility_is_shown_but_cannot_be_changed` |
+| Open a card and submit a visibility, parent card or previous revision | Show all three read-only and ignore submitted values | ✓ | `visibility_and_origin_are_shown_but_cannot_be_changed` |
 | Restore a deprecated card | Clear the flag | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Delete one card or a selection | Delete only those cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
+| Delete a published card that has private copies, or a card that has been replaced | Refuse, naming what needs it, and delete nothing | ✓ | `deletion_is_blocked_while_other_cards_need_the_card` |
+| Select every revision of a card and delete them together | Refuse and delete nothing | ✓ | `deletion_is_blocked_while_other_cards_need_the_card` |
 | Delete as non-staff | Redirect to admin login and keep the card | ✓ | `deleting_a_card_requires_admin_permission` |
 | Delete as staff without the delete permission | 403 and keep the card | ✓ | `deleting_a_card_requires_admin_permission` |
 | Delete as staff with only the delete permission | Delete the card | ✓ | `deleting_a_card_requires_admin_permission` |
@@ -136,9 +138,20 @@ References are in `CardDataIntegrityTests` unless another class is given.
 | Delete a user who is a card's author or owner | Block the deletion | ✓ | `card_author_and_owner_cannot_be_deleted` |
 | Migrate cards created before owners were added | Make the author the owner, and keep the card's decks | ✓ | `CardOwnershipMigrationTests.existing_cards_are_owned_by_their_author` |
 | Create a card without giving a visibility | Publish by default | ✓ | `new_cards_are_published` |
+| Create a card | Start with no parent card or previous revision | ✓ | `new_cards_have_no_origin_or_history` |
+| Private copy with a parent card and a later revision | Reach both from the published card, and the later revision from the earlier one | ✓ | `private_copy_keeps_its_parent_and_revision_links` |
+| Deprecate a published card | Leave its private copies unchanged | ✓ | `deprecating_a_published_card_leaves_its_copies_unchanged` |
+| Delete a published card that has private copies | Block the deletion | ✓ | `published_card_with_copies_cannot_be_deleted` |
+| Delete a card that has been replaced, alone or together with its replacement | Block the deletion until the replacement is gone | ✓ | `revisions_can_only_be_deleted_newest_first` |
+| Save an existing card with a different author, parent card or previous revision | Raise an error and keep the saved value | ✓ | `author_and_origin_cannot_change_after_creation` |
+| Save an existing linked card with a different owner or deprecated flag | Save | ✓ | `other_fields_of_a_linked_card_can_change` |
 | Migrate cards created before visibility existed | Mark them published | ✓ | `CardOwnershipMigrationTests.existing_cards_are_published` |
 | Delete a tag | Keep its cards | ✓ | `deleting_a_tag_keeps_its_cards` |
 | Write an unrecognised length or grading type | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write an unrecognised visibility | Database rejects it | ✓ | `database_rejects_invalid_rows` |
+| Write a published card with a parent card | Database rejects it | ✓ | `database_rejects_invalid_rows` |
+| Write a card as its own previous revision | Database rejects it | ✓ | `database_rejects_invalid_rows` |
+| Write a second replacement for one card | Database rejects it | ✓ | `database_rejects_invalid_rows` |
+| Migrate cards and decks created before the links existed | Leave parent card, previous revision and source deck empty | ✓ | `CardOwnershipMigrationTests.existing_cards_and_decks_have_no_links` |
 | Write the same card and tag link twice | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Write a case-insensitive duplicate tag | Database rejects it | ✓ | `test_tags.py`, `TagNormalizationTests.database_rejects_case_only_duplicates` |

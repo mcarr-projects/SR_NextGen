@@ -13,7 +13,9 @@ class CardAdmin(admin.ModelAdmin):
     search_fields = ('question', 'answer')
     # Visibility stays read-only until private cards are actually hidden from
     # other users. Setting it now would promise privacy that doesn't exist.
-    readonly_fields = ('visibility', 'created_at', 'updated_at')
+    readonly_fields = (
+        'visibility', 'parent_card', 'previous_revision', 'created_at', 'updated_at',
+    )
     autocomplete_fields = ('tags',)
 
     # These can only be set when a card is created. Editing the content would
@@ -39,5 +41,5 @@ class DeckAdmin(admin.ModelAdmin):
     list_display = ('id', 'name', 'owner', 'visibility')
     list_filter = ('visibility',)
     search_fields = ('name', 'owner__email')
-    readonly_fields = ('created_at', 'updated_at')
+    readonly_fields = ('source_deck', 'created_at', 'updated_at')
     inlines = (DeckCardInline,)
