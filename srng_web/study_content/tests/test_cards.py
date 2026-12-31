@@ -6,7 +6,7 @@ from django.db.models import F, ProtectedError
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from study_content.models import Card, Deck, Tag
+from study_content.models import Card, CardCoAuthor, Deck, Tag
 
 
 class CardCreationTests(TestCase):
@@ -473,6 +473,21 @@ class CardAdminTests(TestCase):
         card.refresh_from_db()
         self.assertEqual(card.author, self.admin)
 
+    def test_co_authors_are_shown_but_cannot_be_changed(self):
+        card = Card.objects.create(
+            author=self.admin, owner=self.admin, question="Q", answer="A",
+            grading_type="binary",
+        )
+        editor = get_user_model().objects.create(email="editor@example.com")
+        card.co_authors.add(editor)
+        url = reverse("admin:study_content_card_change", args=[card.pk])
+        response = self.client.get(url)
+        self.assertContains(response, '<div class="readonly">editor@example.com</div>')
+        self.assertNotIn("co_authors", response.context["adminform"].form.fields)
+        response = self.client.post(url, {**self.data, "co_authors": [self.admin.pk]})
+        self.assertRedirects(response, reverse("admin:study_content_card_changelist"))
+        self.assertEqual(card.co_authors.get(), editor)
+
     def test_visibility_and_origin_are_shown_but_cannot_be_changed(self):
         source, card = (
             Card.objects.create(
@@ -653,6 +668,30 @@ class CardDataIntegrityTests(TestCase):
                     user.delete()
                 self.assertEqual(Card.objects.get(), card)
 
+    def test_card_can_credit_an_author_and_co_authors(self):
+        editors = [
+            get_user_model().objects.create(email=f"editor{n}@example.com")
+            for n in range(2)
+        ]
+        self.card.co_authors.add(*editors)
+        self.card.refresh_from_db()
+        self.assertEqual(self.card.author, self.author)
+        self.assertCountEqual(self.card.co_authors.all(), editors)
+
+    def test_co_author_cannot_be_deleted(self):
+        editor = get_user_model().objects.create(email="editor@example.com")
+        self.card.co_authors.add(editor)
+        with self.assertRaises(ProtectedError):
+            editor.delete()
+        self.assertEqual(self.card.co_authors.get(), editor)
+
+    def test_deleting_a_card_keeps_its_co_authors(self):
+        editor = get_user_model().objects.create(email="editor@example.com")
+        self.card.co_authors.add(editor)
+        self.card.delete()
+        self.assertFalse(CardCoAuthor.objects.exists())
+        self.assertTrue(get_user_model().objects.filter(pk=editor.pk).exists())
+
     def test_deleting_a_tag_keeps_its_cards(self):
         self.tag.delete()
         self.assertEqual(Card.objects.get(), self.card)
@@ -736,6 +775,7 @@ class CardDataIntegrityTests(TestCase):
         CardTag = Card.tags.through
         replaced = self.make_card()
         self.make_card(previous_revision=replaced)
+        self.card.co_authors.add(self.author)
         for constraint, create in (
             ("study_content_card_valid_length",
              lambda: self.make_card(length="huge")),
@@ -743,6 +783,8 @@ class CardDataIntegrityTests(TestCase):
              lambda: self.make_card(grading_type="vibes")),
             ("study_content_card_tags_card_id_tag_id",
              lambda: CardTag.objects.create(card=self.card, tag=self.tag)),
+            ("study_content_cardcoauthor_unique",
+             lambda: CardCoAuthor.objects.create(card=self.card, user=self.author)),
             ("study_content_card_valid_visibility",
              lambda: self.make_card(visibility="secret")),
             ("study_content_card_published_has_no_parent",

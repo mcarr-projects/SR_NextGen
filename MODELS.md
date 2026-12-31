@@ -8,6 +8,7 @@ for permissions and workflow behavior.
 erDiagram
     User ||--o{ Card : authors
     User ||--o{ Card : owns
+    User }o--o{ Card : co-authors
     User ||--o{ Deck : owns
     Deck ||--o{ DeckCard : contains
     Card ||--o{ DeckCard : "appears in"
@@ -76,6 +77,7 @@ sign-up, sign-in and user administration rules.
 
 ```sql
 study_content_card      (id BIGINT PK, author_id BIGINT FK, owner_id BIGINT FK, visibility VARCHAR(9), parent_card_id BIGINT FK NULL, previous_revision_id BIGINT FK UNIQUE NULL, question TEXT, answer TEXT, length VARCHAR(6), grading_type VARCHAR(6), grading_criteria TEXT, llm_grading_info TEXT, is_deprecated BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+study_content_cardcoauthor (id BIGINT PK, card_id BIGINT FK, user_id BIGINT FK)
 study_content_tag       (id BIGINT PK, name VARCHAR(100) UNIQUE)
 study_content_card_tags (id BIGINT PK, card_id BIGINT FK, tag_id BIGINT FK)
 study_content_deck      (id BIGINT PK, owner_id BIGINT FK, name VARCHAR(100), visibility VARCHAR(9), source_deck_id BIGINT FK NULL, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
@@ -90,6 +92,8 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | `Card.owner_id` | `accounts.User.id` | `PROTECT` |
 | `Card.parent_card_id` | `Card.id` | `PROTECT` |
 | `Card.previous_revision_id` | `Card.id` | `PROTECT` |
+| `CardCoAuthor.card_id` | `Card.id` | `CASCADE` |
+| `CardCoAuthor.user_id` | `accounts.User.id` | `PROTECT` |
 | `Deck.owner_id` | `accounts.User.id` | `PROTECT` |
 | `Deck.source_deck_id` | `Deck.id` | `SET_NULL` |
 | `card_tags.card_id` | `Card.id` | `CASCADE` |
@@ -97,7 +101,7 @@ study_content_deckcard  (id BIGINT PK, deck_id BIGINT FK, card_id BIGINT FK)
 | `DeckCard.deck_id` | `Deck.id` | `CASCADE` |
 | `DeckCard.card_id` | `Card.id` | `CASCADE` |
 
-Django blocks deletion of a user who still owns a deck or a card, or who authored a card
+Django blocks deletion of a user who still owns a deck or a card, or who authored or co-authored a card
 (see [Deck](#deck) for the reason decks are protected). It also blocks deletion
 of a published card that has private copies, and of a card that has been
 replaced. A chain of revisions can be deleted one card at a time, newest first.
@@ -112,6 +116,7 @@ end intact.
 | `Card` | `CHECK (visibility = 'private' OR parent_card_id IS NULL)` | Only a private card can have a parent card. |
 | `Card` | `CHECK (previous_revision_id IS NULL OR previous_revision_id <> id)` | A card cannot replace itself. |
 | `Card` | `UNIQUE (previous_revision_id)` | A card has at most one replacement. |
+| `CardCoAuthor` | `UNIQUE (card_id, user_id)` | A person is credited once per card. |
 | `Tag` | Unique index on `LOWER(name)` | Case variants refer to one global tag. |
 | `card_tags` | `UNIQUE (card_id, tag_id)` | A tag can appear once per card. |
 | `Deck` | `CHECK (visibility IN ('published', 'private'))` | Every deck has a recognized visibility. |
@@ -188,6 +193,14 @@ owner controls the card. Through ordinary card creation, the creator starts as
 both author and owner. Administrators adding a card in the admin choose each
 explicitly, and can choose different users. The admin makes the author
 read-only on existing cards.
+
+**Co-authors share credit for edited content.** If someone other than the
+author edits a card that is later republished, both should be credited. The
+author never changes, so `CardCoAuthor` records everyone else whose edits are
+part of the content. Nothing adds co-authors yet. The planned edit feature is
+meant to add the editor, and copies and later revisions are meant to keep the
+whole list. The database accepts a card's own author as a co-author, so the
+code that adds them must skip the author.
 
 **Visibility is recorded but not enforced yet.** Every signed-in user still
 sees every card, including one marked `private`. The admin shows visibility

@@ -94,6 +94,13 @@ class Card(models.Model):
         on_delete=models.PROTECT,
         related_name='authored_cards',
     )
+    # Anyone else whose edits are part of the card's content.
+    co_authors = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        through='CardCoAuthor',
+        related_name='co_authored_cards',
+        blank=True,
+    )
     # Who controls the card. Starts as the author and can change.
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -235,6 +242,27 @@ class Card(models.Model):
 
     def __str__(self):
         return self.question
+
+
+class CardCoAuthor(models.Model):
+    """Credit for someone other than the author who changed a card's content.
+
+    An explicit model so that deleting a user can't silently remove the credit.
+    """
+
+    card = models.ForeignKey(Card, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['card', 'user'],
+                name='study_content_cardcoauthor_unique',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.card}: {self.user}'
 
 
 class DeckQuerySet(models.QuerySet):

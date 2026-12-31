@@ -96,6 +96,7 @@ References are in `CardAdminTests`.
 | Change length on an existing card | Save | ✓ | `length_of_an_existing_card_can_be_changed` |
 | Change the author of an existing card | Show it read-only and ignore the submitted value | ✓ | `author_of_an_existing_card_cannot_be_changed` |
 | Change the owner of an existing card | Save, move the right to deprecate from the old owner to the new one, and keep the author | ✓ | `changing_the_owner_moves_the_right_to_deprecate` |
+| Open a card and submit co-authors | Show them read-only and ignore submitted values | ✓ | `co_authors_are_shown_but_cannot_be_changed` |
 | Open a card and submit a visibility, parent card or previous revision | Show all three read-only and ignore submitted values | ✓ | `visibility_and_origin_are_shown_but_cannot_be_changed` |
 | Restore a deprecated card | Clear the flag | ✓ | `existing_card_content_is_locked_but_other_fields_save` |
 | Delete one card or a selection | Delete only those cards and keep their decks and tags | ✓ | `cards_can_be_deleted_keeping_their_decks_and_tags` |
@@ -136,6 +137,10 @@ References are in `CardDataIntegrityTests` unless another class is given.
 | Scenario | Expected outcome | Coverage | Test reference |
 | --- | --- | --- | --- |
 | Delete a user who is a card's author or owner | Block the deletion | ✓ | `card_author_and_owner_cannot_be_deleted` |
+| Record co-authors on a card | Keep the author and list every co-author | ✓ | `card_can_credit_an_author_and_co_authors` |
+| Delete a user who is a card's co-author | Block the deletion | ✓ | `co_author_cannot_be_deleted` |
+| Delete a card with co-authors | Remove the credit and keep the users | ✓ | `deleting_a_card_keeps_its_co_authors` |
+| Record the same co-author on a card twice | Database rejects it | ✓ | `database_rejects_invalid_rows` |
 | Migrate cards created before owners were added | Make the author the owner, and keep the card's decks | ✓ | `CardOwnershipMigrationTests.existing_cards_are_owned_by_their_author` |
 | Create a card without giving a visibility | Publish by default | ✓ | `new_cards_are_published` |
 | Create a card | Start with no parent card or previous revision | ✓ | `new_cards_have_no_origin_or_history` |
