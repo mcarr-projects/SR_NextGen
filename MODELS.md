@@ -255,7 +255,9 @@ visibility, so a deck page leaves out any private card the user doesn't own.
 
 **A deck has an author and an owner, like a card.** The author made the deck.
 `Deck.save()` refuses to change it after creation, so credit stays correct if
-ownership changes.
+ownership changes. The admin is the exception: it can reassign the author, for
+example to remove credit from a user with an offensive name. It does this with
+`save(allow_changes_to=('author_id',))`. No other code should.
 
 **Deleting a user must not delete their decks.** Other people may be using
 them. `PROTECT` blocks the deletion, whereas `CASCADE` would remove the

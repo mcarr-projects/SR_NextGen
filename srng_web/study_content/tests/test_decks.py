@@ -283,7 +283,7 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
         )
         self.assertEqual(list(response.context["cl"].queryset), [self.deck])
 
-    def test_admin_can_set_a_decks_author_only_when_adding_it(self):
+    def test_admin_can_set_and_change_a_decks_author(self):
         admin = get_user_model().objects.create_superuser(email="admin@example.com")
         self.client.force_login(admin)
         changelist = reverse("admin:study_content_deck_changelist")
@@ -298,13 +298,10 @@ class DeckCreationDisplayAndRejectedRequestTests(DeckTestCase):
         self.assertEqual((deck.author, deck.owner), (self.author, self.owner))
 
         url = reverse("admin:study_content_deck_change", args=[deck.pk])
-        form = self.client.get(url).context["adminform"]
-        self.assertIn("author", form.readonly_fields)
-        self.assertNotIn("author", form.form.fields)
         response = self.client.post(url, {**data, "author": self.other.pk})
         self.assertRedirects(response, changelist)
         deck.refresh_from_db()
-        self.assertEqual(deck.author, self.author)
+        self.assertEqual((deck.author, deck.owner), (self.other, self.owner))
 
     def test_admin_can_view_a_deck_and_reports_duplicate_names(self):
         admin = get_user_model().objects.create_superuser(email="admin@example.com")
@@ -463,7 +460,7 @@ class DeckDataIntegrityTests(DeckTestCase):
                     protected.delete()
                 self.assertTrue(Deck.objects.filter(pk=deck.pk).exists())
 
-    def test_deck_author_cannot_change_after_creation(self):
+    def test_deck_author_cannot_change_outside_the_admin(self):
         self.deck.author = self.other
         with self.assertRaisesMessage(ValueError, "author_id cannot change"):
             self.deck.save()

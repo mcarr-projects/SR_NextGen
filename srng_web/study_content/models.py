@@ -113,6 +113,7 @@ class CardQuerySet(models.QuerySet):
 class FixedFieldsModel(models.Model):
     """Refuses to save changes to FIXED_FIELDS after creation.
 
+    The admin names a field in ``allow_changes_to`` to correct it on purpose.
     QuerySet.update() and bulk_update() skip this check.
     """
 
@@ -121,13 +122,13 @@ class FixedFieldsModel(models.Model):
     class Meta:
         abstract = True
 
-    def save(self, *args, **kwargs):
+    def save(self, *args, allow_changes_to=(), **kwargs):
         if not self._state.adding:
             saved = type(self).objects.filter(pk=self.pk).values(
                 *self.FIXED_FIELDS,
             ).first()
             for name, value in (saved or {}).items():
-                if getattr(self, name) != value:
+                if name not in allow_changes_to and getattr(self, name) != value:
                     raise ValueError(
                         f"A {self._meta.verbose_name}'s {name} cannot change "
                         "after creation."
@@ -337,7 +338,7 @@ class Deck(FixedFieldsModel):
         PUBLISHED = 'published', 'Published'
         PRIVATE = 'private', 'Private'
 
-    # Who made the deck. Set at creation and never changed.
+    # Who made the deck. Set at creation. Only the admin can correct it.
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
